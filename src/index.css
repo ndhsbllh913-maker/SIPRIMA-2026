@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@media print {
+  /* Reset layout constraints to allow pagination across multiple sheets */
+  html, body, #root, #root > div, main, main > div, .print\:overflow-visible {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+    display: block !important;
+    float: none !important;
+  }
+
+  /* Avoid page break cutoffs within table rows and graphics */
+  tr {
+    page-break-inside: avoid !important;
+  }
+  
+  thead {
+    display: table-header-group !important; /* Keep table head on every page if supported */
+  }
+
+  /* Set print document margin */
+  @page {
+    size: A4 portrait;
+    margin: 1.5cm;
+  }
+}
+

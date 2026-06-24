@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "Report": {
+      "title": "Report",
+      "description": "Laporan kerusakan atau gangguan",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "pelaporId": { "type": "string" },
+        "namaPelapor": { "type": "string" },
+        "noWaPelapor": { "type": "string" },
+        "nim": { "type": "string" },
+        "asrama": { "type": "string" },
+        "kamar": { "type": "string" },
+        "kategori": { "type": "string" },
+        "jenisKerusakan": { "type": "string" },
+        "deskripsi": { "type": "string" },
+        "fotoUrl": { "type": "string" },
+        "tanggalLapor": { "type": "string" },
+        "status": { "type": "string" },
+        "teknisiId": { "type": "string" },
+        "namaTeknisi": { "type": "string" },
+        "fotoPerbaikanUrl": { "type": "string" },
+        "tanggalSelesai": { "type": "string" },
+        "estimasiSelesai": { "type": "string" },
+        "logs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string" },
+              "timestamp": { "type": "string" },
+              "by": { "type": "string" }
+            }
+          }
+        }
+      },
+      "required": ["id", "pelaporId", "namaPelapor", "tanggalLapor", "status"]
+    },
+    "Setting": {
+      "title": "Setting",
+      "description": "Pengaturan sistem",
+      "type": "object",
+      "properties": {
+        "pjPengelola": { "type": "string" },
+        "pjTeknisiKantor": { "type": "string" },
+        "pjAsramaIbnuUmar": { "type": "string" },
+        "pjAsramaZaidBinTsabit": { "type": "string" },
+        "pjAsramaAbuHurairah": { "type": "string" },
+        "pjAsramaKhadijah": { "type": "string" },
+        "pjAsramaAisyah": { "type": "string" },
+        "pjAsramaIbnuAbbas": { "type": "string" },
+        "namePjIbnuAbbas": { "type": "string" },
+        "namePjIbnuUmar": { "type": "string" },
+        "namePjZaidBinTsabit": { "type": "string" },
+        "namePjAbuHurairah": { "type": "string" },
+        "namePjAisyah": { "type": "string" },
+        "namePjKhadijah": { "type": "string" },
+        "pjKeamanan": { "type": "string" },
+        "pjKebersihanLayanan": { "type": "string" },
+        "pjTeknisi": { "type": "string" },
+        "pjIbrahim": { "type": "string" },
+        "pjAbdurrahman": { "type": "string" },
+        "pjSapar": { "type": "string" },
+        "pjBaso": { "type": "string" },
+        "pjAmin": { "type": "string" },
+        "pjSaipul": { "type": "string" },
+        "pjUmumName": { "type": "string" },
+        "pjUmumNiy": { "type": "string" },
+        "noDarurat": { "type": "string" },
+        "noDarurat2": { "type": "string" },
+        "noDarurat3": { "type": "string" }
+      }
+    },
+    "Asset": {
+      "title": "Asset",
+      "description": "Data aset sarana dan prasarana kelompok",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "nama": { "type": "string" },
+        "kategori": { "type": "string" },
+        "lokasi": { "type": "string" },
+        "kondisi": { "type": "string" },
+        "jumlah": { "type": "number" },
+        "group": { "type": "string" },
+        "addedBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "nama", "kategori", "lokasi", "kondisi", "jumlah", "group"]
+    },
+    "Sparepart": {
+      "title": "Sparepart",
+      "description": "Pengajuan pengadaan sparepart dan alat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "namaBarang": { "type": "string" },
+        "kebutuhan": { "type": "string" },
+        "jumlah": { "type": "number" },
+        "perkiraanHarga": { "type": "string" },
+        "status": { "type": "string" },
+        "tanggalPengajuan": { "type": "string" },
+        "unit": { "type": "string" },
+        "diajukanOleh": { "type": "string" }
+      },
+      "required": ["id", "namaBarang", "jumlah", "status", "tanggalPengajuan", "unit", "diajukanOleh"]
+    }
+  },
+  "firestore": {
+    "reports": {
+      "schema": "Report",
+      "description": "Koleksi data laporan"
+    },
+    "settings": {
+      "schema": "Setting",
+      "description": "Koleksi data pengaturan sistem"
+    },
+    "assets": {
+      "schema": "Asset",
+      "description": "Koleksi data aset sarana prasarana kelompok"
+    },
+    "spareparts": {
+      "schema": "Sparepart",
+      "description": "Koleksi data pengajuan pengadaan spareparts"
+    }
+  }
+}
