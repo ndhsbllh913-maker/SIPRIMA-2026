@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Report, User, Status } from '../src/types';
+import { Report, User, Status, Aset, SparepartRequest, PeminjamanAset } from '../src/types';
 import { MOCK_REPORTS, MOCK_USERS } from '../src/mockData';
 import { SystemSettings, DEFAULT_SETTINGS } from '../src/store';
 import { addQueuedReport, getQueuedReports, deleteQueuedReport, clearQueuedReports } from '../src/lib/offlineDb';
@@ -31,6 +31,9 @@ interface AppContextType {
   currentUser: User | null;
   users: User[];
   settings: SystemSettings;
+  assets: Aset[];
+  spareparts: SparepartRequest[];
+  loans: PeminjamanAset[];
   loading: boolean;
   error: string | null;
   login: (userId: string | User) => void;
@@ -45,6 +48,9 @@ interface AppContextType {
   isOnline: boolean;
   isSyncing: boolean;
   syncOfflineReports: () => Promise<void>;
+  addLoan: (loan: Omit<PeminjamanAset, 'id' | 'createdAt'>) => Promise<void>;
+  updateLoan: (id: string, updates: Partial<PeminjamanAset>) => Promise<void>;
+  deleteLoan: (id: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -64,6 +70,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [rawUsers, setRawUsers] = useState<User[]>([]);
   const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
+  
+  const [assets, setAssets] = useState<Aset[]>(() => {
+    const saved = localStorage.getItem('stiba_cached_assets');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [spareparts, setSpareparts] = useState<SparepartRequest[]>(() => {
+    const saved = localStorage.getItem('stiba_spareparts_v1');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [loans, setLoans] = useState<PeminjamanAset[]>(() => {
+    const saved = localStorage.getItem('stiba_cached_loans');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  // Sync to localStorage
+  useEffect(() => {
+    localStorage.setItem('stiba_cached_assets', JSON.stringify(assets));
+  }, [assets]);
+
+  useEffect(() => {
+    localStorage.setItem('stiba_spareparts_v1', JSON.stringify(spareparts));
+  }, [spareparts]);
+
+  useEffect(() => {
+    localStorage.setItem('stiba_cached_loans', JSON.stringify(loans));
+  }, [loans]);
+
+  const addLoan = async (loanData: Omit<PeminjamanAset, 'id' | 'createdAt'>) => {
+    const id = `PJ-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const createdAt = new Date().toISOString();
+    const newLoan: PeminjamanAset = {
+      ...loanData,
+      id,
+      createdAt
+    };
+    setLoans(prev => [newLoan, ...prev]);
+  };
+
+  const updateLoan = async (id: string, updates: Partial<PeminjamanAset>) => {
+    setLoans(prev => prev.map(l => l.id === id ? { ...l, ...updates } : l));
+  };
+
+  const deleteLoan = async (id: string) => {
+    setLoans(prev => prev.filter(l => l.id !== id));
+  };
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -505,6 +559,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       currentUser,
       users,
       settings,
+      assets,
+      spareparts,
+      loans,
       loading,
       error,
       login,
@@ -518,7 +575,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateSettings,
       isOnline,
       isSyncing,
-      syncOfflineReports
+      syncOfflineReports,
+      addLoan,
+      updateLoan,
+      deleteLoan
     }}>
       {children}
     </AppContext.Provider>

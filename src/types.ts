@@ -1,6 +1,6 @@
 export type Role = 'PENGELOLA' | 'DOSEN' | 'MAHASISWA' | 'UMUM' | 'TEKNISI_KANTOR' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'ADMIN' | 'PJ_TEKNISI' | 'PETUGAS_ASRAMA' | 'PIMPINAN';
 
-export type Category = 'RINGAN' | 'BERAT' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'BANGUNAN' | 'LISTRIK' | 'PLUMBING' | 'PETUGAS_ASRAMA' | 'ELEKTRONIK' | 'IT';
+export type Category = 'RINGAN' | 'BERAT' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'BANGUNAN' | 'LISTRIK' | 'PLUMBING' | 'PETUGAS_ASRAMA' | 'ELEKTRONIK' | 'IT' | (string & {});
 
 export type Status = 'MENUNGGU' | 'DIPROSES' | 'SELESAI' | 'PENDING' | 'BUTUH_SPAREPART';
 
@@ -42,6 +42,8 @@ export interface Report {
   status: Status;
   teknisiId?: string;
   namaTeknisi?: string;
+  teknisiIds?: string[];
+  namaTeknisis?: string[];
   fotoPerbaikanUrl?: string | null;
   tanggalSelesai?: string;
   estimasiSelesai?: string;
@@ -83,4 +85,60 @@ export const ASRAMA_LIST: AsramaItem[] = [
   { id: 'AisyahLantai1', label: 'Aisyah Lantai 1', defaultName: 'Ustazah Fulanah 2', defaultWa: '082191076113' },
   { id: 'AisyahLantai2', label: 'Aisyah Lantai 2', defaultName: '', defaultWa: '082191076113' }
 ];
+
+export interface Aset {
+  id: string;
+  nama: string;
+  kategori: string;
+  lokasi: string;
+  kondisi: 'Baik' | 'Perlu Perbaikan' | 'Rusak Berat';
+  jumlah: number;
+  group: 'TEKNISI_KANTOR' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'MAHASISWA';
+  addedBy: string;
+  createdAt: string;
+}
+
+export interface SparepartRequest {
+  id: string;
+  namaBarang: string;
+  kebutuhan: string;
+  jumlah: number;
+  perkiraanHarga: string;
+  status: 'MENUNGGU ACC' | 'DISETUJUI' | 'SELESAI' | 'BUTUH REALISASI';
+  tanggalPengajuan: string;
+  unit: 'TEKNISI' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'ASRAMA';
+  diajukanOleh: string;
+  kegiatanAnggaran?: string;
+}
+
+export interface PeminjamanAset {
+  id: string; // Format: PJ-YYYYMMDD-XXXX
+  peminjamNama: string;
+  peminjamId: string;
+  peminjamIdentitas: string; // NIM / NIK
+  peminjamWa: string;
+  peminjamUnit: string;
+  asetId: string; // ID Aset atau 'CUSTOM'
+  asetNama: string;
+  jumlah: number;
+  tanggalPinjam: string;
+  tanggalRencanaKembali: string;
+  tanggalRealisasiKembali?: string;
+  keperluan: string;
+  status: 'MENUNGGU' | 'DISETUJUI' | 'DIPINJAM' | 'DIKEMBALIKAN' | 'DITOLAK';
+  petugasDiserahkanId?: string;
+  petugasDiserahkanNama?: string;
+  petugasDiserahkanJabatan?: string;
+  petugasDiterimaId?: string;
+  petugasDiterimaNama?: string;
+  kondisiPinjam: string;
+  kondisiKembali?: string;
+  catatan?: string;
+  peminjamTtd?: string;
+  petugasTtd?: string;
+  fotoBarangUrl?: string | null;
+  fotoBarangUrls?: string[] | null;
+  createdAt: string;
+}
+
 

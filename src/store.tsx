@@ -1,11 +1,13 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { Report, User, Status, ASRAMA_LIST } from './types';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useRef } from 'react';
+import { Report, User, Status, ASRAMA_LIST, Aset, SparepartRequest, PeminjamanAset } from './types';
 import { MOCK_REPORTS, MOCK_USERS } from './mockData';
 
 import { db, auth, googleProvider, handleFirestoreError, OperationType } from './lib/firebase';
-import { collection, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, arrayUnion, limit } from 'firebase/firestore';
+import { collection, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, query, orderBy, serverTimestamp, arrayUnion, limit, documentId } from 'firebase/firestore';
 import { signInWithPopup, signOut } from 'firebase/auth';
-import { addQueuedReport, getQueuedReports, deleteQueuedReport, clearQueuedReports } from './lib/offlineDb';
+import { addQueuedReport, getQueuedReports, deleteQueuedReport, clearQueuedReports, saveCachedReports, saveSingleCachedReport, deleteSingleCachedReport, getCachedReports } from './lib/offlineDb';
+import { generateUniqueId } from './utils';
+import { syncReportToGoogleSheet } from './lib/googleSheetsSync';
 
 export interface CustomStaffMember {
   id: string;
@@ -186,6 +188,9 @@ interface AppState {
   reports: Report[];
   users: User[];
   settings: SystemSettings;
+  assets: Aset[];
+  spareparts: SparepartRequest[];
+  loans: PeminjamanAset[];
   loading: boolean;
   error: string | null;
   login: (userId: string | User) => void;
@@ -195,21 +200,24 @@ interface AppState {
   updateReport: (id: string, updates: Partial<Report>, customLogBy?: string) => Promise<void>;
   updateReportStatus: (id: string, status: Status, byId?: string, byName?: string, repairPhotoUrl?: string | null, estimasiSelesai?: string) => Promise<void>;
   deleteReport: (id: string) => Promise<void>;
-  assignReport: (id: string, techId: string, techName: string) => Promise<void>;
+  assignReport: (id: string, techId: string | string[], techName: string | string[]) => Promise<void>;
   updateSettings: (settings: SystemSettings) => Promise<void>;
   reseedDefaultReports: () => Promise<void>;
   isOnline: boolean;
   isSyncing: boolean;
   syncOfflineReports: () => Promise<void>;
+  addLoan: (loan: Omit<PeminjamanAset, 'id' | 'createdAt'>) => Promise<void>;
+  updateLoan: (id: string, updates: Partial<PeminjamanAset>) => Promise<void>;
+  deleteLoan: (id: string) => Promise<void>;
 }
 
 export const DEFAULT_SETTINGS: SystemSettings = {
   customStaff: [],
-  pjPengelola: "6285255237905",
-  pjTeknisiKantor: "6285255237905",
+  pjPengelola: "6281341393738",
+  pjTeknisiKantor: "6281341393738",
   pjKeamanan: "6289658129471",
-  pjKebersihanLayanan: "6281341393738",
-  pjTeknisi: "6285255237905",
+  pjKebersihanLayanan: "6285255043860",
+  pjTeknisi: "6281341393738",
   pjIbrahim: "6285242061895",
   pjAbdurrahman: "6281238708227",
   pjSapar: "6285397969727",
@@ -223,8 +231,8 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   pjUmumNiy: "27101984102014318",
   noDarurat: "6281242825607",
   noDarurat2: "6282194809564",
-  noDarurat3: "6285255237905",
-  noDaruratAkhwat: "628152455-005",
+  noDarurat3: "6281341393738",
+  noDaruratAkhwat: "628152455005",
   nameKeamanan1: "Ary Rosary (Kordinator)",
   nameKeamanan2: "Hidayat Usman",
   nameKeamanan3: "Hasan dg Se're",
@@ -371,6 +379,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
 const AppContext = createContext<AppState | undefined>(undefined);
 
 export const AppProvider = ({ children }: { children: ReactNode }) => {
+  const dbWriteTimeoutRef = useRef<any>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('stiba_user');
     if (saved) {
@@ -416,6 +425,43 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
     return DEFAULT_SETTINGS;
   });
+
+  const [assets, setAssets] = useState<Aset[]>(() => {
+    const saved = localStorage.getItem('stiba_cached_assets');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  const [spareparts, setSpareparts] = useState<SparepartRequest[]>(() => {
+    const saved = localStorage.getItem('stiba_spareparts_v1');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  const [loans, setLoans] = useState<PeminjamanAset[]>(() => {
+    const saved = localStorage.getItem('stiba_cached_loans');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
+  });
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -495,109 +541,68 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     return [...mappedUsers, ...asramaPjs, ...customStaffList];
   }, [settings]);
 
-  // Sync Reports
+  // Load cached reports from IndexedDB on startup & ensure loading state resolves
   useEffect(() => {
-    // Kita hapus orderBy('tanggalLapor') agar Firestore tidak menyembunyikan laporan yang tidak sengaja tidak memiliki tanggalLapor (field missing/null exclusion bug di Firestore).
-    // Kita tingkatkan limit menjadi 2000 agar semua laporan dari 1 Juni dst selalu terambil tanpa ada kendala terpotong (laporan tidak tampil).
-    const q = query(collection(db, 'reports'), limit(2000));
-    const unsubscribe = onSnapshot(q, async (snapshot) => {
-      const reportsData: Report[] = [];
-      snapshot.forEach((doc) => {
-        reportsData.push(doc.data() as Report);
-      });
-      
-      // Jika database di server kosong sama sekali, lakukan auto-seeding data laporan bulan Juni
-      if ((snapshot.empty || reportsData.length === 0) && navigator.onLine) {
-        const hasSeededOriginal = localStorage.getItem('stiba_has_seeded_original');
-        if (!hasSeededOriginal) {
-          console.log("Database kosong, menyemai data default laporan bulan Juni...");
-          localStorage.setItem('stiba_has_seeded_original', 'true');
-          for (const rep of MOCK_REPORTS) {
-            try {
-              await setDoc(doc(db, 'reports', rep.id), sanitize(rep));
-            } catch (seedErr) {
-              console.warn("Gagal menyemai laporan:", rep.id, seedErr);
-            }
-          }
-          return;
-        }
-      }
-      
-      // Simpan salinan terbaru yang berhasil diambil ke localStorage
+    const loadCachedOnStartup = async () => {
       try {
-        localStorage.setItem('stiba_cached_reports', JSON.stringify(reportsData));
+        const cached = await getCachedReports();
+        if (cached && cached.length > 0) {
+          console.log(`Berhasil memuat ${cached.length} laporan dari penyimpanan lokal IndexedDB.`);
+          setReports(cached);
+          setLoading(false);
+        }
       } catch (e) {
-        console.warn("Gagal menyimpan salinan lokal laporan:", e);
+        console.warn("Gagal membaca cached reports dari IndexedDB on startup:", e);
       }
-      
-      try {
-         const queued = await getQueuedReports();
-         const queuedFiltered = queued.filter(qItem => !reportsData.some(r => r.id === qItem.id));
-         const combined = [...queuedFiltered, ...reportsData];
-         // Urutkan laporan berdasarkan tanggal paling baru di memori
-         combined.sort((a, b) => {
-           const dateA = new Date(a.tanggalLapor || 0).getTime();
-           const dateB = new Date(b.tanggalLapor || 0).getTime();
-           return dateB - dateA;
-         });
-         setReports(combined);
-      } catch (err) {
-         console.error("Gagal menggabungkan data offline:", err);
-         reportsData.sort((a, b) => {
-           const dateA = new Date(a.tanggalLapor || 0).getTime();
-           const dateB = new Date(b.tanggalLapor || 0).getTime();
-           return dateB - dateA;
-         });
-         setReports(reportsData);
-      }
-      
-      setLoading(false);
-      setError(null);
-    }, async (error) => {
-      const errMessage = error instanceof Error ? error.message : String(error);
-      
-      // Ambil salinan cadangan terakhir dari penyimpanan lokal browser
-      let baseReports: Report[] = [];
-      const saved = localStorage.getItem('stiba_cached_reports');
-      if (saved) {
-        try {
-          baseReports = JSON.parse(saved);
-        } catch (e) {
-          baseReports = [];
-        }
-      }
-      if (baseReports.length === 0) {
-        baseReports = MOCK_REPORTS;
-      }
-      
-      const isOfflineErr = errMessage.includes('unavailable') || 
-                            errMessage.includes('Could not reach') || 
-                            errMessage.includes('network') || 
-                            errMessage.includes('offline') ||
-                            !navigator.onLine;
+    };
+    loadCachedOnStartup();
 
-      if (errMessage.includes('Quota exceeded') || errMessage.includes('quota') || errMessage.includes('permission-denied')) {
-        setError("Batas kuota harian database server tercapai. Menampilkan data cadangan lokal agar Anda tetap dapat melihat data.");
-      } else if (isOfflineErr) {
-        // Just let isOnline and the beautiful yellow offline banner handle this!
-        setError(null);
-        setIsOnline(false);
-      } else {
-        setError("Sistem mengalami masalah saat sinkronisasi data online. Menampilkan data cadangan lokal.");
-      }
-      
-      try {
-        const queued = await getQueuedReports();
-        const combined = [...queued, ...baseReports];
-        setReports(combined);
-      } catch {
-        setReports(baseReports);
-      }
-      
+    // Fallback safety timer: ensure loading state turns off within 2.5s regardless of network/quota state
+    const safetyTimer = setTimeout(() => {
       setLoading(false);
-      console.warn("Mendapatkan error Firestore (ditangani dengan mode cadangan lokal):", errMessage);
-    });
-    return () => unsubscribe();
+    }, 2500);
+    return () => clearTimeout(safetyTimer);
+  }, []);
+
+  // Sync Reports from API / local cache
+  useEffect(() => {
+    const fetchReports = async () => {
+      try {
+        const res = await fetch('/api/reports');
+        if (res.ok) {
+          const apiReports: Report[] = await res.json();
+          if (apiReports && apiReports.length > 0) {
+            setReports(apiReports);
+            localStorage.setItem('stiba_cached_reports', JSON.stringify(apiReports));
+            saveCachedReports(apiReports).catch(() => {});
+            setLoading(false);
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn("API fetch failed, falling back to local cache:", err);
+      }
+
+      // Fallback to local cache
+      let localCached: Report[] = [];
+      try {
+        localCached = await getCachedReports();
+      } catch (e) {
+        console.warn("Error reading local cached reports:", e);
+      }
+
+      const mergedMap = new Map<string, Report>();
+      MOCK_REPORTS.forEach(r => mergedMap.set(r.id, r));
+      localCached.forEach(r => mergedMap.set(r.id, r));
+
+      const allCombined = Array.from(mergedMap.values());
+      allCombined.sort((a, b) => new Date(b.tanggalLapor || 0).getTime() - new Date(a.tanggalLapor || 0).getTime());
+
+      setReports(allCombined);
+      setLoading(false);
+    };
+
+    fetchReports();
   }, []);
 
   const syncOfflineReports = async () => {
@@ -605,49 +610,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     try {
       const queued = await getQueuedReports();
       if (queued.length > 0) {
-        console.log(`Menyinkronkan ${queued.length} laporan offline ke Firestore...`);
         for (const report of queued) {
           try {
             const cleanReport = { ...report };
             delete cleanReport.isOfflineQueued;
-            
-            // Log synchronization successfully
-            const timestamp = new Date().toISOString();
-            if (cleanReport.logs) {
-              const hasSyncLog = cleanReport.logs.some(l => l.by.includes('Sinkronisasi'));
-              if (!hasSyncLog) {
-                cleanReport.logs.push({
-                  status: cleanReport.status,
-                  timestamp,
-                  by: 'Sistem (Disinkronkan otomatis setelah online)'
-                });
-              }
-            }
-            
-            await setDoc(doc(db, 'reports', report.id), sanitize(cleanReport));
+            await fetch('/api/reports', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(cleanReport)
+            });
             await deleteQueuedReport(report.id);
-            console.log(`Laporan ${report.id} berhasil disinkronkan.`);
           } catch (err) {
             console.error(`Gagal menyinkronkan laporan ${report.id}:`, err);
           }
         }
-        
-        // Trigger manual update to local reports state by filtering out successfully synced items
-        const updatedQueued = await getQueuedReports();
-        setReports(prev => {
-          const allQueuedIds = new Set(queued.map(q => q.id));
-          const stillQueuedIds = new Set(updatedQueued.map(uq => uq.id));
-          const syncedIds = new Set([...allQueuedIds].filter(id => !stillQueuedIds.has(id)));
-          
-          return prev.map(r => {
-            if (syncedIds.has(r.id)) {
-              const clean = { ...r };
-              delete clean.isOfflineQueued;
-              return clean;
-            }
-            return r;
-          });
-        });
       }
     } catch (err) {
       console.error('Terjadi kesalahan saat menyinkronkan data offline:', err);
@@ -697,81 +673,113 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   // Sync Settings
   useEffect(() => {
-    const cached = localStorage.getItem('stiba_settings');
-    if (cached) {
+    const fetchSettings = async () => {
+      let localCached = {};
+      const cached = localStorage.getItem('stiba_settings');
+      if (cached) {
+        try {
+          localCached = JSON.parse(cached);
+        } catch (e) {
+          console.warn("Gagal parse cached settings:", e);
+        }
+      }
+
+      let apiSettings = {};
       try {
-        setSettings(prev => ({ ...prev, ...JSON.parse(cached) }));
-      } catch (e) {
-        console.warn("Gagal parse cached settings:", e);
+        const res = await fetch('/api/settings');
+        if (res.ok) {
+          apiSettings = await res.json();
+        }
+      } catch (err) {
+        console.warn("API settings fetch failed:", err);
       }
-    }
 
-    const unsubscribe = onSnapshot(doc(db, 'settings', 'global'), (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        // Merge with defaults to ensure new fields or empty fields are backed by defaults
-        const merged = { ...DEFAULT_SETTINGS };
-        Object.keys(DEFAULT_SETTINGS).forEach((k) => {
-          const key = k as keyof SystemSettings;
-          if (data[key] !== undefined) {
-            merged[key] = data[key] as any;
+      const merged = { ...DEFAULT_SETTINGS, ...localCached, ...apiSettings };
+      setSettings(merged);
+      localStorage.setItem('stiba_settings', JSON.stringify(merged));
+    };
+
+    fetchSettings();
+  }, []);
+
+  // Sync Assets Collection globally
+  useEffect(() => {
+    const fetchAssets = async () => {
+      try {
+        const res = await fetch('/api/asets');
+        if (res.ok) {
+          const list = await res.json();
+          if (list && list.length > 0) {
+            setAssets(list);
+            localStorage.setItem('stiba_cached_assets', JSON.stringify(list));
+            return;
           }
-        });
-
-        // Force patented defaults if they still match old values
-        let needsDbUpdate = false;
-        if (merged.pjUmumName === "Bagian Umum" || merged.pjUmumName === "Fadlan dg. Limpo, S.E.") {
-          merged.pjUmumName = "Andi Hasbullah";
-          needsDbUpdate = true;
         }
-        if (merged.pjUmumNiy === "12345678" || merged.pjUmumNiy === "2022091102") {
-          merged.pjUmumNiy = "27101984102014318";
-          needsDbUpdate = true;
-        }
-        if (merged.pjKeamanan === "6281199998888") {
-          merged.pjKeamanan = "6289658129471";
-          needsDbUpdate = true;
-        }
-        if (merged.pjKebersihanLayanan === "6281177776666") {
-          merged.pjKebersihanLayanan = "6281341393738";
-          needsDbUpdate = true;
-        }
-        if (merged.noDarurat === "6281199998888") {
-          merged.noDarurat = "6281242825607";
-          needsDbUpdate = true;
-        }
-        if (merged.noDarurat2 === "6281122334455") {
-          merged.noDarurat2 = "6282194809564";
-          needsDbUpdate = true;
-        }
-        if (!merged.noDaruratAkhwat || merged.noDaruratAkhwat === "") {
-          merged.noDaruratAkhwat = "628152455-005";
-          needsDbUpdate = true;
-        }
-
-        if (needsDbUpdate && navigator.onLine) {
-          setDoc(doc(db, 'settings', 'global'), merged).catch(e => {
-            console.warn("Gagal otomatis update default settings ke Firestore:", e);
-          });
-        }
-
-        setSettings(merged);
-        localStorage.setItem('stiba_settings', JSON.stringify(merged));
-        setError(null);
-      } else {
-        // Initialize settings if not exists
-        setDoc(doc(db, 'settings', 'global'), DEFAULT_SETTINGS);
+      } catch (err) {
+        console.warn("API assets fetch failed:", err);
       }
-    }, (err) => {
-      const errMessage = err instanceof Error ? err.message : String(err);
-      if (errMessage.includes('Quota exceeded') || errMessage.includes('quota') || errMessage.includes('permission-denied')) {
-        console.warn("Batas kuota database terdeteksi saat membaca setelan. Menggunakan versi lokal.");
-        setError("Batas kuota database harian telah tercapai. Beberapa data setelan mungkin menggunakan salinan lokal.");
-        return;
+
+      const cached = localStorage.getItem('stiba_cached_assets');
+      if (cached) {
+        try { setAssets(JSON.parse(cached)); } catch (e) {}
       }
-      handleFirestoreError(err, OperationType.GET, 'settings/global');
-    });
-    return () => unsubscribe();
+    };
+
+    fetchAssets();
+  }, []);
+
+  // Sync Spareparts Collection globally
+  useEffect(() => {
+    const fetchSpareparts = async () => {
+      try {
+        const res = await fetch('/api/spareparts');
+        if (res.ok) {
+          const list: SparepartRequest[] = await res.json();
+          if (list && list.length > 0) {
+            list.sort((a, b) => b.id.localeCompare(a.id));
+            setSpareparts(list);
+            localStorage.setItem('stiba_spareparts_v1', JSON.stringify(list));
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn("API spareparts fetch failed:", err);
+      }
+
+      const cached = localStorage.getItem('stiba_spareparts_v1');
+      if (cached) {
+        try { setSpareparts(JSON.parse(cached)); } catch (e) {}
+      }
+    };
+
+    fetchSpareparts();
+  }, []);
+
+  // Sync Loans Collection globally
+  useEffect(() => {
+    const fetchLoans = async () => {
+      try {
+        const res = await fetch('/api/loans');
+        if (res.ok) {
+          const list: PeminjamanAset[] = await res.json();
+          if (list && list.length > 0) {
+            list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            setLoans(list);
+            localStorage.setItem('stiba_cached_loans', JSON.stringify(list));
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn("API loans fetch failed:", err);
+      }
+
+      const cached = localStorage.getItem('stiba_cached_loans');
+      if (cached) {
+        try { setLoans(JSON.parse(cached)); } catch (e) {}
+      }
+    };
+
+    fetchLoans();
   }, []);
 
   useEffect(() => {
@@ -823,26 +831,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const updateSettings = async (newSettings: SystemSettings) => {
-    // Simpan ke local state & localStorage terlebih dahulu
     setSettings(newSettings);
     localStorage.setItem('stiba_settings', JSON.stringify(newSettings));
     
-    try {
-      if (navigator.onLine) {
-        await setDoc(doc(db, 'settings', 'global'), newSettings);
-      } else {
-        console.warn("Koneksi offline, setelan disimpan secara lokal di browser Anda.");
-      }
-    } catch (saveError) {
-      console.warn("Gagal menyimpan setelan ke database server, menggunakan penyimpanan lokal browser:", saveError);
-      const errMessage = saveError instanceof Error ? saveError.message : String(saveError);
-      // Jika error karena kuota atau dilarang, jangan lempar agar tidak crash
-      if (errMessage.includes('Quota exceeded') || errMessage.includes('quota') || errMessage.includes('permission-denied') || errMessage.includes('Batas kuota')) {
-        setError("Batas kuota database harian telah tercapai. Perubahan setelan disimpan secara lokal di perangkat ini.");
-      } else {
-        handleFirestoreError(saveError, OperationType.WRITE, 'settings/global');
-      }
+    if (dbWriteTimeoutRef.current) {
+      clearTimeout(dbWriteTimeoutRef.current);
     }
+    
+    dbWriteTimeoutRef.current = setTimeout(async () => {
+      try {
+        await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newSettings)
+        });
+      } catch (saveError) {
+        console.warn("Gagal menyimpan setelan ke API:", saveError);
+      }
+    }, 800);
   };
 
   const sanitize = (obj: any) => {
@@ -857,7 +863,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   const addReport = async (reportData: Omit<Report, 'id' | 'tanggalLapor' | 'status'> & { id?: string; status?: Status; tanggalLapor?: string }) => {
     const timestamp = reportData.tanggalLapor || new Date().toISOString();
-    const id = reportData.id || `REP-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`;
+    const id = reportData.id || generateUniqueId('REP');
     const status = reportData.status || 'MENUNGGU';
     
     const newReport: Report = {
@@ -879,18 +885,30 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       return [newReport, ...filtered];
     });
 
+    // Save to IndexedDB cache
     try {
-      // Selalu coba simpan langsung ke Firestore terlebih dahulu
-      await setDoc(doc(db, 'reports', id), sanitize(newReport));
-      console.log("Laporan berhasil disimpan ke server Firestore:", id);
-      // Hapus dari antrean offline jika sempat tersimpan di sana
+      await saveSingleCachedReport(newReport);
+    } catch (e) {
+      console.warn("Gagal menyimpan laporan baru ke cache IndexedDB:", e);
+    }
+
+    try {
+      await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sanitize(newReport))
+      });
       await deleteQueuedReport(id);
     } catch (error) {
-      console.warn("Gagal menyimpan ke server Firestore, menyimpan ke antrean offline lokal:", error);
+      console.warn("API error, saving to queue:", error);
       newReport.isOfflineQueued = true;
       setReports(prev => prev.map(r => r.id === id ? { ...r, isOfflineQueued: true } : r));
       await addQueuedReport(newReport);
     }
+
+    syncReportToGoogleSheet(newReport).catch(err => {
+      console.warn("Background Google Sheets auto-sync notice:", err);
+    });
   };
 
   const updateReport = async (id: string, updates: Partial<Report>, customLogBy?: string) => {
@@ -903,7 +921,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
     let updatedReport: Report | null = null;
     
-    // Update local state immediately
     setReports(prev => {
       return prev.map(r => {
         if (r.id === id) {
@@ -913,34 +930,37 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
             logs: [...(r.logs || []), newLog] as any,
             isOfflineQueued: r.isOfflineQueued
           };
+          
+          saveSingleCachedReport(updatedReport).catch(e => {
+            console.warn("Gagal menyimpan update ke cache IndexedDB:", e);
+          });
+
           return updatedReport;
         }
         return r;
       });
     });
 
-    try {
-      // Selalu coba update langsung ke server
-      await updateDoc(doc(db, 'reports', id), {
-        ...sanitize(updates),
-        logs: arrayUnion(newLog)
-      });
-      console.log("Laporan berhasil diperbarui di server Firestore:", id);
-    } catch (error) {
-      console.warn("Gagal update server, menyimpan ke offline:", error);
-      if (updatedReport) {
-        (updatedReport as Report).isOfflineQueued = true;
-        setReports(prev => prev.map(r => r.id === id ? { ...r, isOfflineQueued: true } : r));
-        await addQueuedReport(updatedReport);
+    if (updatedReport) {
+      try {
+        await fetch('/api/reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sanitize(updatedReport))
+        });
+      } catch (error) {
+        console.warn("API update failed:", error);
       }
+
+      syncReportToGoogleSheet(updatedReport).catch(err => {
+        console.warn("Background Google Sheets auto-sync notice:", err);
+      });
     }
   };
 
   const deleteReport = async (id: string) => {
-    // Update local state immediately
     setReports(prev => prev.filter(r => r.id !== id));
     
-    // Hapus dari cache localStorage jika ada
     const cached = localStorage.getItem('stiba_cached_reports');
     if (cached) {
       try {
@@ -951,8 +971,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         console.warn("Gagal memperbarui cache setelah penghapusan:", e);
       }
     }
+
+    try {
+      await deleteSingleCachedReport(id);
+    } catch (e) {
+      console.warn("Gagal menghapus dari cache IndexedDB:", e);
+    }
     
-    // Hapus dari antrean offline jika ada
     try {
       await deleteQueuedReport(id);
     } catch (err) {
@@ -960,27 +985,32 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
 
     try {
-      // Selalu coba hapus dari server
-      await deleteDoc(doc(db, 'reports', id));
-      console.log("Laporan berhasil dihapus dari server Firestore:", id);
+      await fetch(`/api/reports/${id}`, { method: 'DELETE' });
     } catch (error) {
-      console.warn("Gagal menghapus dari server:", error);
-      // Mode demo/kapasitas tercapai, tidak memblokir hapus lokal
+      console.warn("API delete error:", error);
     }
   };
 
   const reseedDefaultReports = async () => {
     localStorage.removeItem('stiba_has_seeded_original');
-    // Seed initial mock reports
     for (const rep of MOCK_REPORTS) {
       try {
-        await setDoc(doc(db, 'reports', rep.id), sanitize(rep));
+        await fetch('/api/reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sanitize(rep))
+        });
       } catch (seedErr) {
         console.warn("Gagal menyemai ulang laporan:", rep.id, seedErr);
       }
     }
-    // Set localStorage cache as well so user gets immediate feedback
     localStorage.setItem('stiba_cached_reports', JSON.stringify(MOCK_REPORTS));
+    try {
+      await saveCachedReports(MOCK_REPORTS);
+    } catch (e) {
+      console.warn("Gagal menyimpan reseed ke cache IndexedDB:", e);
+    }
+
     setReports(MOCK_REPORTS);
   };
 
@@ -1001,7 +1031,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
     let updatedReport: Report | null = null;
     
-    // Update local state immediately
     setReports(prev => {
       return prev.map(r => {
         if (r.id === id) {
@@ -1017,29 +1046,32 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       });
     });
 
-    try {
-      // Selalu coba update langsung ke server
-      await updateDoc(doc(db, 'reports', id), {
-        ...updates,
-        logs: arrayUnion(newLog)
-      });
-      console.log("Status laporan berhasil diperbarui di server Firestore:", id);
-    } catch (error) {
-      console.warn("Gagal update status di server, menyimpan ke offline:", error);
-      if (updatedReport) {
-        (updatedReport as Report).isOfflineQueued = true;
-        setReports(prev => prev.map(r => r.id === id ? { ...r, isOfflineQueued: true } : r));
-        await addQueuedReport(updatedReport);
+    if (updatedReport) {
+      try {
+        await fetch('/api/reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sanitize(updatedReport))
+        });
+      } catch (error) {
+        console.warn("API status update error:", error);
       }
     }
   };
 
-  const assignReport = async (id: string, teknisiId: string, namaTeknisi: string) => {
+  const assignReport = async (id: string, teknisiId: string | string[], namaTeknisi: string | string[]) => {
     const timestamp = new Date().toISOString();
-    const newLog = { status: 'DIPROSES', timestamp, by: `Ditugaskan ke ${namaTeknisi}` };
+    const ids = Array.isArray(teknisiId) ? teknisiId : [teknisiId];
+    const names = Array.isArray(namaTeknisi) ? namaTeknisi : [namaTeknisi];
+    const displayNames = names.join(', ');
+    const displayIds = ids.join(',');
+
+    const newLog = { status: 'DIPROSES', timestamp, by: `Ditugaskan ke ${displayNames}` };
     const updates = {
-      teknisiId,
-      namaTeknisi,
+      teknisiId: displayIds,
+      namaTeknisi: displayNames,
+      teknisiIds: ids,
+      namaTeknisis: names,
       status: 'DIPROSES' as Status
     };
 
@@ -1060,22 +1092,62 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       });
     });
 
-    try {
-      // Selalu coba assign langsung ke server
-      await updateDoc(doc(db, 'reports', id), {
-        teknisiId,
-        namaTeknisi,
-        status: 'DIPROSES',
-        logs: arrayUnion(newLog)
-      });
-      console.log("Penugasan laporan berhasil diperbarui di server Firestore:", id);
-    } catch (error) {
-      console.warn("Gagal menetapkan teknisi di server, menyimpan ke offline:", error);
-      if (updatedReport) {
-        (updatedReport as Report).isOfflineQueued = true;
-        setReports(prev => prev.map(r => r.id === id ? { ...r, isOfflineQueued: true } : r));
-        await addQueuedReport(updatedReport);
+    if (updatedReport) {
+      try {
+        await fetch('/api/reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sanitize(updatedReport))
+        });
+      } catch (error) {
+        console.warn("API assign error:", error);
       }
+    }
+  };
+
+  const addLoan = async (loanData: Omit<PeminjamanAset, 'id' | 'createdAt'>) => {
+    const id = generateUniqueId('PJ');
+    const createdAt = new Date().toISOString();
+    const newLoan: PeminjamanAset = {
+      ...loanData,
+      id,
+      createdAt
+    };
+
+    setLoans(prev => [newLoan, ...prev]);
+
+    try {
+      await fetch('/api/loans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sanitize(newLoan))
+      });
+    } catch (error) {
+      console.warn("Gagal menyimpan peminjaman ke API:", error);
+    }
+  };
+
+  const updateLoan = async (id: string, updates: Partial<PeminjamanAset>) => {
+    setLoans(prev => {
+      const updatedList = prev.map(l => l.id === id ? { ...l, ...updates } : l);
+      const updatedItem = updatedList.find(l => l.id === id);
+      if (updatedItem) {
+        fetch('/api/loans', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sanitize(updatedItem))
+        }).catch(err => console.warn("API loan update error:", err));
+      }
+      return updatedList;
+    });
+  };
+
+  const deleteLoan = async (id: string) => {
+    setLoans(prev => prev.filter(l => l.id !== id));
+    try {
+      await fetch(`/api/loans/${id}`, { method: 'DELETE' });
+    } catch (error) {
+      console.warn("API loan delete error:", error);
     }
   };
 
@@ -1085,6 +1157,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       reports, 
       users, 
       settings,
+      assets,
+      spareparts,
+      loans,
       loading,
       error,
       login, 
@@ -1099,7 +1174,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       reseedDefaultReports,
       isOnline,
       isSyncing,
-      syncOfflineReports
+      syncOfflineReports,
+      addLoan,
+      updateLoan,
+      deleteLoan
     }}>
       {children}
     </AppContext.Provider>

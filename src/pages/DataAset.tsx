@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Search, Edit3, Trash2, Box, Info, Tag, MapPin, Activity, HelpCircle, CheckCircle, AlertTriangle, Layers, User, Printer } from 'lucide-react';
 import { db } from '../lib/firebase';
-import { collection, onSnapshot, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { useAppContext } from '../store';
+import { generateUniqueId } from '../utils';
 
 interface Aset {
   id: string;
@@ -55,7 +56,7 @@ const GROUP_ICONS = {
 };
 
 export default function DataAset() {
-  const { currentUser, settings } = useAppContext();
+  const { currentUser, settings, assets } = useAppContext();
   const [items, setItems] = useState<Aset[]>([]);
 
   // Print rekap assets list
@@ -281,26 +282,29 @@ export default function DataAset() {
     }
   }, [currentUser]);
 
-  // Sync assets from Firestore with graceful local fallback
+  // Sync assets from global store Context
   useEffect(() => {
-    // Check local storage first
-    const cached = localStorage.getItem('stiba_cached_assets');
-    if (cached) {
-      try {
-        setItems(JSON.parse(cached));
-      } catch (err) {
-        console.warn("Error parsing local assets:", err);
+    if (assets && assets.length > 0) {
+      setItems(assets);
+      setLoading(false);
+    } else {
+      // Check local storage first
+      const cached = localStorage.getItem('stiba_cached_assets');
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached);
+          if (parsed && parsed.length > 0) {
+            setItems(parsed);
+            setLoading(false);
+            return;
+          }
+        } catch (err) {
+          console.warn("Error parsing local assets:", err);
+        }
       }
-    }
-
-    const unsubscribe = onSnapshot(collection(db, 'assets'), (snapshot) => {
-      const assetsList: Aset[] = [];
-      snapshot.forEach((docSnap) => {
-        assetsList.push(docSnap.data() as Aset);
-      });
-
-      // Auto-seeds default assets if cloud collection is totally empty
-      if (snapshot.empty && navigator.onLine) {
+      
+      // Auto-seeds default assets if cloud collection and cache are totally empty
+      if (navigator.onLine) {
         const initializedSeed = localStorage.getItem('stiba_assets_seeded_09');
         if (!initializedSeed) {
           localStorage.setItem('stiba_assets_seeded_09', 'true');
@@ -314,41 +318,16 @@ export default function DataAset() {
           });
           setItems(DEFAULT_ASSETS);
           setLoading(false);
-          return;
+        } else {
+          setItems(DEFAULT_ASSETS);
+          setLoading(false);
         }
-      }
-
-      // Update state & cache
-      setItems(assetsList);
-      localStorage.setItem('stiba_cached_assets', JSON.stringify(assetsList));
-      setLoading(false);
-    }, (error) => {
-      const errMsg = error instanceof Error ? error.message : String(error);
-      console.warn("Error loading Firestore assets collection:", errMsg);
-      
-      // Fallback
-      if (items.length === 0) {
-        setItems(DEFAULT_ASSETS);
-      }
-      
-      const isOfflineErr = errMsg.includes('unavailable') || 
-                            errMsg.includes('Could not reach') || 
-                            errMsg.includes('offline') || 
-                            errMsg.includes('network') ||
-                            errMsg.includes('Connection failed') ||
-                            !navigator.onLine;
-                            
-      if (isOfflineErr) {
-        // No need for alarming banners on the asset page, handled nicely by global layout banner!
-        setErrorText(null);
       } else {
-        setErrorText("Terjadi hambatan sinkronisasi data online. Menggunakan data cadangan lokal.");
+        setItems(DEFAULT_ASSETS);
+        setLoading(false);
       }
-      setLoading(false);
-    });
-
-    return () => unsubscribe();
-  }, []);
+    }
+  }, [assets]);
 
   // Modal Dialog states
   const [modalOpen, setModalOpen] = useState(false);
@@ -441,7 +420,7 @@ export default function DataAset() {
       return;
     }
 
-    const id = editingItem ? editingItem.id : `AST-${Math.floor(Math.random() * 9000 + 1000)}`;
+    const id = editingItem ? editingItem.id : generateUniqueId('AST');
     const newAsset: Aset = {
       id,
       nama: cleanInput(formData.nama),

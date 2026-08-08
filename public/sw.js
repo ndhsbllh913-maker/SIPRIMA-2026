@@ -1,13 +1,13 @@
 // Service Worker for Sistem Bagian Umum IAI STIBA Makassar
 
-const CACHE_NAME = 'stiba-sarpras-cache-v2';
+const CACHE_NAME = 'stiba-sarpras-cache-v3';
 
 // Basic core assets to cache on install for full offline startup
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/https://ruangan.netlify.app/logo.png' // App Icon / Logo
+  'https://ruangan.netlify.app/logo.png' // App Icon / Logo
 ];
 
 self.addEventListener('install', (event) => {
@@ -64,12 +64,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   
-  // SPA Routing: Redirect any navigations (like /laporan, /pengaturan) to root '/' so it launches offline
+  // SPA Routing: Try to load from network first so we always display the latest build. Fallback to cache when offline.
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      caches.match('/').then((response) => {
-        return response || fetch(event.request);
-      })
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const cacheCopy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put('/', cacheCopy);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          return caches.match('/').then((response) => {
+            return response || caches.match('/index.html');
+          });
+        })
     );
     return;
   }
@@ -103,7 +115,7 @@ self.addEventListener('fetch', (event) => {
       }).catch(() => {
         // If it's a static image, maybe return placeholder
         if (event.request.destination === 'image') {
-          return caches.match('/https://ruangan.netlify.app/logo.png');
+          return caches.match('https://ruangan.netlify.app/logo.png');
         }
       });
     })

@@ -1,13 +1,19 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { getFirestore, collection, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, addDoc, getDocFromServer } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, addDoc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = firebaseConfig.firestoreDatabaseId 
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
+
+// Enable robust native persistent local cache (IndexedDB) for Firestore.
+// This caches all queries offline, syncs writes automatically, and dramatically reduces read quota consumption.
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager()
+  })
+}, firebaseConfig.firestoreDatabaseId || '(default)');
+
 export const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {
@@ -45,6 +51,9 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
                                  errorMessage.includes('network') ||
                                  errorMessage.includes('offline') ||
                                  errorMessage.includes('Failed to fetch') ||
+                                 errorMessage.includes('Unexpected token') ||
+                                 errorMessage.includes('is not valid JSON') ||
+                                 errorMessage.includes('doctype') ||
                                  errorMessage.includes('Connection failed');
   
   const errInfo: FirestoreErrorInfo = {
@@ -70,11 +79,8 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   
   if (isQuotaError) {
     if (!(window as any)._quotaErrorLogged) {
-      console.warn('Firestore Quota Exceeded (Daily Limit). System is running in Demo Mode fallback.');
+      console.warn('Firestore Quota Exceeded (Daily Limit). System is running in local fallback mode.');
       (window as any)._quotaErrorLogged = true;
-    }
-    if (operationType !== OperationType.GET && operationType !== OperationType.LIST) {
-      alert("Gagal menyimpan perubahan: Batas kuota harian database telah tercapai. Data Anda tidak tersimpan ke server.");
     }
   } else if (isNetworkOrUnavailable) {
     console.warn(`Firestore Offline/Connection Status: ${errorMessage} during ${operationType} on ${path}`);

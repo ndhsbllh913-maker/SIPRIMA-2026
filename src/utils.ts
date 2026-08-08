@@ -151,3 +151,25 @@ export function renderMarkdownToHtml(description: string): string {
 
   return html;
 }
+
+export function generateUniqueId(prefix: 'REP' | 'SP' | 'AST' | 'PJ'): string {
+  const now = new Date();
+  const year = now.getFullYear().toString().substring(2);
+  const month = (now.getMonth() + 1).toString().padStart(2, '0');
+  const date = now.getDate().toString().padStart(2, '0');
+  const hours = now.getHours().toString().padStart(2, '0');
+  const minutes = now.getMinutes().toString().padStart(2, '0');
+  const seconds = now.getSeconds().toString().padStart(2, '0');
+  const rand = Math.floor(100 + Math.random() * 900); // 3-digit random suffix
+  
+  if (prefix === 'REP') {
+    return `REP-${year}${month}${date}-${hours}${minutes}${seconds}-${rand}`;
+  } else if (prefix === 'SP') {
+    return `SP-${year}${month}${date}-${hours}${minutes}-${rand}`;
+  } else if (prefix === 'PJ') {
+    return `PJ-${year}${month}${date}-${hours}${minutes}-${rand}`;
+  } else {
+    // AST
+    return `AST-${year}${month}${date}-${rand}`;
+  }
+}

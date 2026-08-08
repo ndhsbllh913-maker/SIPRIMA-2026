@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppContext } from '../store';
 import { Category, ReportType, Status, ASRAMA_LIST } from '../types';
 import { Upload, AlertCircle, CheckCircle, X, ChevronDown, ChevronUp } from 'lucide-react';
-import { cn, compressImage } from '../utils';
+import { cn, compressImage, generateUniqueId } from '../utils';
 
 export default function InputLaporan() {
   const { currentUser, addReport, settings } = useAppContext();
@@ -33,8 +33,9 @@ export default function InputLaporan() {
     tipeLaporan: (['KEAMANAN', 'KEBERSIHAN', 'LAYANAN', 'TEKNISI_KANTOR', 'PETUGAS_ASRAMA'].includes(currentUser?.role || '') ? 'HARIAN' : 'KERUSAKAN') as ReportType,
     kategori: (['KEAMANAN', 'KEBERSIHAN', 'LAYANAN', 'TEKNISI_KANTOR', 'PETUGAS_ASRAMA'].includes(currentUser?.role || '') 
       ? (currentUser?.role === 'TEKNISI_KANTOR' ? 'LISTRIK' : currentUser?.role as any) 
-      : 'RINGAN'
+      : (currentUser?.role === 'UMUM' ? '' : 'RINGAN')
     ) as Category,
+    manualKategori: '',
     jenisKerusakan: '',
     deskripsi: '',
     // Harian fields
@@ -433,12 +434,19 @@ export default function InputLaporan() {
     }
 
     if (!isDailyCoordinator) {
-            if (!hideKategoriInput && !formData.kategori.trim()) errors.push('kategori');
+      if (!hideKategoriInput) {
+        if (!formData.kategori.trim()) errors.push('kategori');
+        if (formData.kategori === 'MANUAL' && !formData.manualKategori.trim()) errors.push('manualKategori');
+      }
       if (!hideJenisKerusakanInput && !formData.jenisKerusakan.trim()) errors.push('jenisKerusakan');
     }
     
-    // Bypass description validation for technician daily reports and specific roles
-    if (!skipLocation && !formData.deskripsi.trim() && !isDailyCoordinator && !skipDeskripsi) errors.push('deskripsi');
+    // Bypass description validation for technician daily reports, staff harian reports, and specific roles
+    const isHarianReport = formData.tipeLaporan === 'HARIAN';
+    const isStaffOrTechOrCoordHarian = (isTeknisi || isCleaningStaff || isSecurityStaff || isCoordinator) && isHarianReport;
+    const bypassDescription = isStaffOrTechOrCoordHarian || skipDeskripsi;
+
+    if (!skipLocation && !formData.deskripsi.trim() && !bypassDescription) errors.push('deskripsi');
 
     if (errors.length > 0) {
       setFormErrors(errors);
@@ -452,7 +460,7 @@ export default function InputLaporan() {
     const finalKamar = skipLocation ? "-" : formData.kamar;
 
     // Pre-generate ID to keep it consistent between system and WhatsApp notification
-    const reportId = `REP-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`;
+    const reportId = generateUniqueId('REP');
     
     // Determine initial status based on report type
     const initialStatus: Status = formData.tipeLaporan === 'HARIAN' ? 'SELESAI' : 'MENUNGGU';
@@ -650,8 +658,8 @@ export default function InputLaporan() {
 
         finalDeskripsi = checklistMd + "\n---\nCatatan Akhir:\n" + (formData.deskripsi || "Situasi terpantau aman dan terkendali.");
       } else if (isCoordinator) {
-        const role = currentUser?.role as keyof typeof COORDINATOR_ROLE_SCHEMA;
-        const schema = COORDINATOR_ROLE_SCHEMA[role] || [];
+        const role = currentUser?.role || '';
+        const schema = COORDINATOR_ROLE_SCHEMA[role as keyof typeof COORDINATOR_ROLE_SCHEMA] || [];
         const shared = COORDINATOR_SHARED_TASKS;
 
         let checklistMd = `LAPORAN HARIAN KOORDINATOR ${role.replace('_', ' ')}\n\n`;
@@ -723,7 +731,7 @@ export default function InputLaporan() {
       }
     }
 
-    const savedKategori = formData.kategori;
+    const savedKategori = formData.kategori === 'MANUAL' ? formData.manualKategori.trim() : formData.kategori;
 
     let savedJenisKerusakan = formData.jenisKerusakan;
     if (hideJenisKerusakanInput) {
@@ -817,7 +825,8 @@ export default function InputLaporan() {
         kamar: currentUser?.kamar || '',
         noWa: currentUser?.noWa || '',
         namaPelapor: currentUser?.name || '',
-        kategori: isStaffPetugas ? (currentUser?.role === 'TEKNISI_KANTOR' ? 'LISTRIK' : currentUser?.role as any) : 'RINGAN',
+        kategori: isStaffPetugas ? (currentUser?.role === 'TEKNISI_KANTOR' ? 'LISTRIK' : currentUser?.role as any) : (currentUser?.role === 'UMUM' ? '' : 'RINGAN'),
+        manualKategori: '',
         jenisKerusakan: '',
         deskripsi: '',
         shift: '',
@@ -966,8 +975,7 @@ export default function InputLaporan() {
               <div className="space-y-3">
                 <label htmlFor="asrama" className="block text-sm font-medium text-neutral-700 mb-1">{isUmum ? 'Area' : (isPengelolaOrDosen ? 'Gedung' : 'Asrama / Gedung')} <span className="text-red-500">*</span></label>
                 {isCleaningStaff && formData.tipeLaporan === 'HARIAN' ? (
-                  <input
-                    type="text"
+                  <select
                     id="asrama"
                     name="asrama"
                     required
@@ -977,8 +985,20 @@ export default function InputLaporan() {
                       "w-full px-4 py-2 rounded-xl border focus:ring-2 outline-none transition-all bg-white",
                       formErrors.includes('asrama') ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-neutral-300 focus:ring-indigo-500 focus:border-indigo-500"
                     )}
-                    placeholder="Masukkan nama Gedung / Asrama..."
-                  />
+                  >
+                    <option value="" disabled>Pilih Asrama / Gedung</option>
+                    <option value="Abdullah bin Mas'ud">Abdullah bin Mas'ud</option>
+                    <option value="Abdullah bin Abbas">Abdullah bin Abbas</option>
+                    <option value="Muadz bin Jabal">Muadz bin Jabal</option>
+                    <option value="Jabir bin Abdullah">Jabir bin Abdullah</option>
+                    <option value="Zaid bin Tsabit">Zaid bin Tsabit</option>
+                    <option value="Abu Hurairah">Abu Hurairah</option>
+                    <option value="Ibnu Umar">Ibnu Umar</option>
+                    <option value="Aisyah">Aisyah</option>
+                    <option value="Ummu Salamah">Ummu Salamah</option>
+                    <option value="Khadijah">Khadijah</option>
+                    <option value="MANUAL">Input Manual</option>
+                  </select>
                 ) : isPengelolaOrDosen ? (
                   <select
                     id="asrama"
@@ -1040,7 +1060,7 @@ export default function InputLaporan() {
                   </p>
                 )}
                 
-                {formData.asrama === 'MANUAL' && !(isCleaningStaff && formData.tipeLaporan === 'HARIAN') && (
+                {formData.asrama === 'MANUAL' && (
                   <div className="animate-in fade-in slide-in-from-top-2 duration-300">
                     <input
                       type="text"
@@ -1112,6 +1132,7 @@ export default function InputLaporan() {
                       </>
                     ) : (
                       <>
+                        <option value="" disabled>Pilih Kategori</option>
                         <optgroup label="🏢 Infrastruktur & Utilitas Gedung">
                           <option value="BANGUNAN">Sektor Bangunan</option>
                           <option value="LISTRIK">Sektor Kelistrikan</option>
@@ -1130,10 +1151,29 @@ export default function InputLaporan() {
                         <optgroup label="🛎️ Pelayanan Langsung">
                           <option value="LAYANAN">Sektor Layanan, Tamu, dan Operasional Service</option>
                         </optgroup>
+                        <option value="MANUAL">Lainnya (Input Manual)</option>
                       </>
                     )}
                   </select>
                   {formErrors.includes('kategori') && <p className="text-xs text-red-500 mt-1">Kategori wajib dipilih</p>}
+
+                  {formData.kategori === 'MANUAL' && (
+                    <div className="mt-2.5 animate-in fade-in slide-in-from-top-2 duration-300">
+                      <input
+                        type="text"
+                        name="manualKategori"
+                        required
+                        value={formData.manualKategori}
+                        onChange={handleChange}
+                        className={cn(
+                          "w-full px-4 py-2 rounded-xl border focus:ring-2 outline-none transition-all",
+                          formErrors.includes('manualKategori') ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-neutral-300 focus:ring-indigo-500 focus:border-indigo-500"
+                        )}
+                        placeholder="Masukkan Kategori / Unit manual..."
+                      />
+                      {formErrors.includes('manualKategori') && <p className="text-xs text-red-500 mt-1">Kategori manual wajib diisi</p>}
+                    </div>
+                  )}
                 </div>
               )}
               {!hideJenisKerusakanInput && (
@@ -1245,10 +1285,45 @@ export default function InputLaporan() {
                   )}
                 >
                   <option value="" disabled>Pilih Kategori</option>
-                  <option value="LISTRIK">Listrik (Lampu, Saklar, Kabel)</option>
-                  <option value="PLUMBING">Plambing (Keran Air)</option>
+                  <optgroup label="🏢 Infrastruktur & Utilitas Gedung">
+                    <option value="BANGUNAN">Sektor Bangunan</option>
+                    <option value="LISTRIK">Listrik (Lampu, Saklar, Kabel)</option>
+                    <option value="PLUMBING">Plambing (Keran Air)</option>
+                    <option value="RINGAN">Kerusakan Ringan</option>
+                    <option value="BERAT">Kerusakan Berat</option>
+                  </optgroup>
+                  <optgroup label="💻 Sistem Informasi & Perangkat">
+                    <option value="ELEKTRONIK">Sektor Elektronik</option>
+                    <option value="IT">Sektor IT (Service)</option>
+                  </optgroup>
+                  <optgroup label="🧹 Lingkungan & Keamanan">
+                    <option value="KEBERSIHAN">Sektor Kebersihan / Penataan Lingkungan</option>
+                    <option value="KEAMANAN">Sektor Keamanan / Ketertiban</option>
+                  </optgroup>
+                  <optgroup label="🛎️ Pelayanan Langsung">
+                    <option value="LAYANAN">Sektor Layanan, Tamu, dan Operasional Service</option>
+                  </optgroup>
+                  <option value="MANUAL">Lainnya (Input Manual)</option>
                 </select>
                 {formErrors.includes('kategori') && <p className="text-xs text-red-500 mt-1">Kategori wajib dipilih</p>}
+
+                {formData.kategori === 'MANUAL' && (
+                  <div className="mt-2.5 animate-in fade-in slide-in-from-top-2 duration-300">
+                    <input
+                      type="text"
+                      name="manualKategori"
+                      required
+                      value={formData.manualKategori}
+                      onChange={handleChange}
+                      className={cn(
+                        "w-full px-4 py-2 rounded-xl border focus:ring-2 outline-none transition-all",
+                        formErrors.includes('manualKategori') ? "border-red-500 focus:ring-red-500 focus:border-red-500" : "border-neutral-300 focus:ring-indigo-500 focus:border-indigo-500"
+                      )}
+                      placeholder="Masukkan Kategori / Unit manual..."
+                    />
+                    {formErrors.includes('manualKategori') && <p className="text-xs text-red-500 mt-1">Kategori manual wajib diisi</p>}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1687,10 +1762,9 @@ export default function InputLaporan() {
                   <div className="space-y-4">
                     {CLEANING_SCHEMA.map((section, sIdx) => (
                       <div key={sIdx} className="space-y-3 border border-neutral-100 rounded-xl overflow-hidden">
-                        <button 
-                          type="button"
+                        <div 
                           onClick={() => toggleSection(section.title)}
-                          className="flex items-center justify-between w-full text-[11px] font-bold text-indigo-700 bg-indigo-50 px-3 py-2.5 hover:bg-indigo-100 transition-colors uppercase tracking-tight flex-wrap gap-2"
+                          className="flex items-center justify-between w-full text-[11px] font-bold text-indigo-700 bg-indigo-50 px-3 py-2.5 hover:bg-indigo-100 transition-colors uppercase tracking-tight flex-wrap gap-2 cursor-pointer"
                         >
                           <span>{section.title}</span>
                           <div className="flex items-center gap-2">
@@ -1716,7 +1790,7 @@ export default function InputLaporan() {
                             </button>
                             {expandedSections[section.title] ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4 text-indigo-600" />}
                           </div>
-                        </button>
+                        </div>
                         
                         {expandedSections[section.title] && (
                           <div className="p-3 pt-0 overflow-x-auto animate-in fade-in slide-in-from-top-1 duration-200">
@@ -1782,10 +1856,9 @@ export default function InputLaporan() {
                   <div className="space-y-4">
                     {SECURITY_SCHEMA.map((section, sIdx) => (
                       <div key={sIdx} className="space-y-3 border border-neutral-100 rounded-xl overflow-hidden">
-                        <button 
-                          type="button"
+                        <div 
                           onClick={() => toggleSection(section.title)}
-                          className="flex items-center justify-between w-full text-[11px] font-bold text-indigo-700 bg-indigo-50 px-3 py-2.5 hover:bg-indigo-100 transition-colors uppercase tracking-tight flex-wrap gap-2"
+                          className="flex items-center justify-between w-full text-[11px] font-bold text-indigo-700 bg-indigo-50 px-3 py-2.5 hover:bg-indigo-100 transition-colors uppercase tracking-tight flex-wrap gap-2 cursor-pointer"
                         >
                           <span>{section.title}</span>
                           <div className="flex items-center gap-2">
@@ -1811,7 +1884,7 @@ export default function InputLaporan() {
                             </button>
                             {expandedSections[section.title] ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4 text-indigo-600" />}
                           </div>
-                        </button>
+                        </div>
                         
                         {expandedSections[section.title] && (
                           <div className="p-3 pt-0 overflow-x-auto animate-in fade-in slide-in-from-top-1 duration-200">

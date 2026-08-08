@@ -86,7 +86,7 @@ Yth. ${coordName}, diinfokan bahwa terdapat pekerjaan maintenance UNIT ${item.un
 
 Harap dikoordinasikan dengan petugas lapangan terkait agar dapat ditangani tepat waktu. Terima kasih banyak.
 
-*Sistem Pemeliharaan Terpadu STIBA Makassar*`;
+*Sistem Pemeliharaan Terpadu IAI STIBA Makassar*`;
 
     const encodedText = encodeURIComponent(textMsg);
     const waUrl = `https://wa.me/${cleanPhone}?text=${encodedText}`;
@@ -221,7 +221,7 @@ Harap dikoordinasikan dengan petugas lapangan terkait agar dapat ditangani tepat
             <p>Nomor Ref: SPT/MNT/${item.id.replace('MNT-', '')}/${format(new Date(item.tanggalPelaksanaan), 'yyyyMMdd')}</p>
           </div>
 
-          <p>Kepala Bagian Umum STIBA Makassar dengan ini memberikan perintah tugas / kerja pemeliharaan kepada:</p>
+          <p>Kepala Bagian Umum IAI STIBA Makassar dengan ini memberikan perintah tugas / kerja pemeliharaan kepada:</p>
 
           <table class="content-table">
             <tr>
@@ -487,7 +487,7 @@ Harap dikoordinasikan dengan petugas lapangan terkait agar dapat ditangani tepat
             <CalendarClock className="w-7 h-7 text-indigo-600" />
             Agenda & Jadwal Maintenance
           </h1>
-          <p className="text-neutral-500 mt-1">Penjadwalan, kontrol berkala, & inspeksi sarana prasarana unit kerja STIBA Makassar.</p>
+          <p className="text-neutral-500 mt-1">Penjadwalan, kontrol berkala, & inspeksi sarana prasarana unit kerja IAI STIBA Makassar.</p>
         </div>
         <button 
           onClick={openAddModal}

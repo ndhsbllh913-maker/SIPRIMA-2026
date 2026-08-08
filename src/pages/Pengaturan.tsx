@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Save, Bell, Shield, Database, Download, CheckCircle, Phone, Wrench, Users, Trash2 } from 'lucide-react';
+import { Save, Bell, Shield, Database, Download, CheckCircle, Phone, Wrench, Users, Trash2, FileSpreadsheet, Copy, ExternalLink, Code2, RefreshCw, X, Check } from 'lucide-react';
 import { useAppContext } from '../store';
 import { ASRAMA_LIST } from '../types';
 import { format } from 'date-fns';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { getStoredWebAppUrl, setStoredWebAppUrl, syncBatchReportsToGoogleSheet, APPS_SCRIPT_CODE_GS, TARGET_SPREADSHEET_URL, copyAllReportsToClipboard } from '../lib/googleSheetsSync';
 
 export default function Pengaturan() {
   const { reports, settings, updateSettings, error, reseedDefaultReports } = useAppContext();
@@ -16,6 +17,54 @@ export default function Pengaturan() {
 
   const [localSettings, setLocalSettings] = useState(settings);
   const isDemoMode = error?.includes('Batas kuota');
+
+  const [webAppUrl, setWebAppUrl] = useState(getStoredWebAppUrl());
+  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
+  const [syncProgress, setSyncProgress] = useState('');
+  const [syncStatusMsg, setSyncStatusMsg] = useState('');
+  const [showCodeModal, setShowCodeModal] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const handleSaveWebAppUrl = (url: string) => {
+    setWebAppUrl(url);
+    setStoredWebAppUrl(url);
+  };
+
+  const handleManualBatchSync = async () => {
+    if (!webAppUrl.trim()) {
+      alert("Harap masukkan URL Web App Apps Script terlebih dahulu.");
+      return;
+    }
+    setIsSyncingSheets(true);
+    setSyncStatusMsg("Menghubungkan ke Google Spreadsheet...");
+    setSyncProgress(`0 / ${reports.length}`);
+
+    try {
+      const res = await syncBatchReportsToGoogleSheet(reports, webAppUrl, (sent, total) => {
+        setSyncProgress(`${sent} / ${total}`);
+      });
+      setSyncStatusMsg(res.message);
+    } catch (err) {
+      setSyncStatusMsg("Gagal melakukan sinkronisasi: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  };
+
+  const handleCopyCode = () => {
+    navigator.clipboard.writeText(APPS_SCRIPT_CODE_GS);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2500);
+  };
+
+  const [copiedTsv, setCopiedTsv] = useState(false);
+  const handleCopyTsv = () => {
+    const ok = copyAllReportsToClipboard(reports);
+    if (ok) {
+      setCopiedTsv(true);
+      setTimeout(() => setCopiedTsv(false), 3000);
+    }
+  };
 
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffWa, setNewStaffWa] = useState('');
@@ -40,7 +89,11 @@ export default function Pengaturan() {
   };
 
   const handleInputChange = (field: keyof typeof localSettings, value: any) => {
-    setLocalSettings(prev => ({ ...prev, [field]: value }));
+    setLocalSettings(prev => {
+      const next = { ...prev, [field]: value };
+      updateSettings(next);
+      return next;
+    });
   };
 
   const handleAddCustomStaff = async () => {
@@ -104,7 +157,9 @@ export default function Pengaturan() {
         updates[`waPetugasAsrama${i}`] = "";
       }
 
-      setLocalSettings(prev => ({ ...prev, ...updates }));
+      const nextSettings = { ...localSettings, ...updates };
+      setLocalSettings(nextSettings);
+      updateSettings(nextSettings);
     }
   };
 
@@ -679,20 +734,137 @@ export default function Pengaturan() {
         {/* Database / Connection */}
         <div className="p-6">
           <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center text-amber-600">
-              <Database className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
+              <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-neutral-900">Koneksi & Sinkronisasi Spreadsheet</h2>
-              <p className="text-sm text-neutral-500">Unduh dan hubungkan data ke Google Sheets atau Excel.</p>
+              <h2 className="text-lg font-semibold text-neutral-900">Integrasi Otomatis Google Spreadsheet</h2>
+              <p className="text-sm text-neutral-500">Kirim & sinkronkan laporan otomatis langsung ke dokumen Google Spreadsheet target.</p>
             </div>
           </div>
           
           <div className="space-y-4 ml-0 md:ml-12">
+            {/* Target Google Spreadsheet Banner */}
+            <div className="p-4 bg-emerald-50/80 border-2 border-emerald-300 rounded-xl space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-1 text-xs font-bold bg-emerald-600 text-white rounded-md">1. GOOGLE SPREADSHEET TARGET</span>
+                  <span className="text-xs text-emerald-900 font-mono font-bold">1KA2MnmO9QMq9Go9kIYCT6AKaklHmlukgd6Z7XhZAMaE</span>
+                </div>
+                <a 
+                  href={TARGET_SPREADSHEET_URL} 
+                  target="_blank" 
+                  rel="noreferrer" 
+                  className="text-xs font-bold text-emerald-800 hover:text-emerald-950 flex items-center gap-1.5 bg-emerald-100 px-3 py-1.5 rounded-lg border border-emerald-300 shadow-sm"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Buka Dokumen Google Spreadsheet
+                </a>
+              </div>
+              <p className="text-xs text-emerald-800 leading-relaxed font-medium">
+                Semua data laporan yang dibuat atau diperbarui akan otomatis dikirim secara real-time ke spreadsheet ini.
+              </p>
+            </div>
+
+            {/* Quick Guide Card */}
+            <div className="p-4 bg-amber-50/90 border border-amber-200 rounded-xl space-y-2">
+              <div className="flex items-center gap-2 text-amber-900 font-bold text-xs uppercase tracking-wider">
+                <Check className="w-4 h-4 text-amber-600" />
+                <span>Petunjuk Menempelkan URL Web App:</span>
+              </div>
+              <ol className="text-xs text-amber-800 space-y-1.5 list-decimal list-inside font-medium leading-relaxed">
+                <li>Buka menu <strong className="text-amber-900">Pengaturan</strong> di aplikasi ini, lalu scroll ke bagian <strong className="text-amber-900">"Integrasi Otomatis Google Spreadsheet"</strong>.</li>
+                <li>Salin (Copy) URL Web App hasil deploy Apps Script Anda (URL yang berakhiran <code className="bg-amber-100 px-1 py-0.5 rounded font-mono font-bold text-amber-950">/exec</code>).</li>
+                <li>Tempelkan (Paste) URL tersebut ke dalam kolom input berlabel <strong className="text-amber-900">"URL Web App Google Apps Script (/exec)"</strong> di bawah ini.</li>
+                <li>Klik tombol <strong className="text-amber-900 font-bold">"Sinkronkan Semua Data"</strong> untuk mengirim seluruh laporan ke spreadsheet secara langsung.</li>
+              </ol>
+            </div>
+
+            {/* Web App URL Configuration Input */}
+            <div className="p-5 bg-white rounded-xl border-2 border-emerald-500 shadow-md space-y-3 relative overflow-hidden">
+              <div className="absolute top-0 right-0 bg-emerald-500 text-white text-[10px] font-bold px-3 py-1 rounded-bl-lg uppercase tracking-wider">
+                Kolom Tempat Menempelkan URL
+              </div>
+
+              <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
+                <label className="text-xs font-bold uppercase tracking-wider text-neutral-800 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">2</span>
+                  URL Web App Google Apps Script (Berakhiran /exec)
+                </label>
+                <button
+                  onClick={() => setShowCodeModal(true)}
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1.5 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  Lihat & Salin Kode Code.gs
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <input 
+                    type="url"
+                    value={webAppUrl}
+                    onChange={(e) => handleSaveWebAppUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                    className="flex-1 px-4 py-3 text-xs font-mono rounded-xl border-2 border-emerald-300 focus:ring-2 focus:ring-emerald-500 outline-none bg-neutral-50 focus:bg-white text-neutral-900 font-medium shadow-inner"
+                  />
+                  <button
+                    onClick={handleManualBatchSync}
+                    disabled={isSyncingSheets || !webAppUrl.trim()}
+                    className="px-5 py-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-md flex-shrink-0"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+                    {isSyncingSheets ? `Menyinkronkan (${syncProgress})...` : 'Sinkronkan Semua Data'}
+                  </button>
+                </div>
+                
+                <p className="text-[11px] text-neutral-500 italic">
+                  * Contoh URL valid: <span className="font-mono text-neutral-700">https://script.google.com/macros/s/AKfycb.../exec</span>
+                </p>
+              </div>
+
+              {syncStatusMsg && (
+                <p className="text-xs font-semibold text-emerald-900 bg-emerald-50 px-3.5 py-2.5 rounded-lg border border-emerald-300 animate-in fade-in flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  <span>{syncStatusMsg}</span>
+                </p>
+              )}
+            </div>
+
+            {/* Instant Copy-Paste Alternative Card */}
+            <div className="p-4 bg-indigo-50/80 border border-indigo-200 rounded-xl flex items-center justify-between flex-wrap gap-3">
+              <div className="space-y-1">
+                <p className="text-xs font-bold text-indigo-950 flex items-center gap-2">
+                  <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+                  Solusi Instan: Salin Seluruh Data Laporan ({reports.length} Laporan)
+                </p>
+                <p className="text-[11px] text-indigo-800">
+                  Salin semua baris data laporan ke clipboard, lalu Buka Google Spreadsheet & Paste (Ctrl+V) di sel A1.
+                </p>
+              </div>
+              <button
+                onClick={handleCopyTsv}
+                className="px-4 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-all flex items-center gap-2 shadow-sm flex-shrink-0"
+              >
+                {copiedTsv ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-300" />
+                    <span>Tersalin! Siap Paste di Sheet (Ctrl+V)</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>Salin {reports.length} Data Laporan</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             <div className="flex items-center justify-between p-4 bg-neutral-50 rounded-xl border border-neutral-200">
               <div>
-                <p className="text-sm font-medium text-neutral-900">Koneksikan ke Spreadsheet (CSV)</p>
-                <p className="text-xs text-neutral-500 mt-1">Unduh seluruh database laporan untuk cadangan atau analisis.</p>
+                <p className="text-sm font-medium text-neutral-900">Unduh Database Manual (CSV)</p>
+                <p className="text-xs text-neutral-500 mt-1">Unduh berkas CSV dari seluruh laporan untuk cadangan perangkat keras.</p>
               </div>
               <button 
                 onClick={handleBackup}
@@ -719,6 +891,74 @@ export default function Pengaturan() {
             </div>
           </div>
         </div>
+
+        {/* Modal Code Apps Script */}
+        {showCodeModal && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
+            <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border border-neutral-200">
+              <div className="p-5 bg-neutral-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Code2 className="w-5 h-5 text-emerald-400" />
+                  <h3 className="font-bold text-base">Kode Google Apps Script (Code.gs)</h3>
+                </div>
+                <button 
+                  onClick={() => setShowCodeModal(false)}
+                  className="text-neutral-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-4 text-sm text-neutral-700">
+                <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs space-y-1">
+                  <p className="font-bold">Langkah Pemasangan di Google Spreadsheet:</p>
+                  <ol className="list-decimal list-inside space-y-1 text-amber-800">
+                    <li>Buka Spreadsheet target: <a href={TARGET_SPREADSHEET_URL} target="_blank" rel="noreferrer" className="underline font-bold text-amber-900">Buka Google Sheet</a></li>
+                    <li>Klik menu <strong>Ekstensi (Extensions)</strong> &rarr; <strong>Apps Script</strong>.</li>
+                    <li>Hapus seluruh isi file <code>Code.gs</code>, lalu tempelkan kode di bawah ini.</li>
+                    <li>Klik <strong>Simpan (💾)</strong> &rarr; <strong>Terapkan (Deploy)</strong> &rarr; <strong>Penerapan baru (New deployment)</strong>.</li>
+                    <li>Pilih jenis <strong>Aplikasi Web (Web App)</strong>, atur akses <strong>Siapa saja (Anyone)</strong>, lalu klik <strong>Terapkan</strong>.</li>
+                    <li>Salin URL Web App (berakhiran <code>/exec</code>) dan masukkan ke kolom URL Web App di atas.</li>
+                  </ol>
+                </div>
+
+                <div className="relative">
+                  <div className="flex items-center justify-between px-4 py-2 bg-neutral-800 text-neutral-300 text-xs font-mono rounded-t-xl">
+                    <span>Code.gs</span>
+                    <button
+                      onClick={handleCopyCode}
+                      className="flex items-center gap-1.5 px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-sans font-semibold rounded-md transition-all text-xs"
+                    >
+                      {copiedCode ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          Tersalin!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Salin Seluruh Kode
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <pre className="p-4 bg-neutral-900 text-emerald-300 font-mono text-xs overflow-x-auto rounded-b-xl max-h-72 leading-relaxed">
+                    {APPS_SCRIPT_CODE_GS}
+                  </pre>
+                </div>
+              </div>
+
+              <div className="p-4 bg-neutral-50 border-t border-neutral-200 flex justify-end">
+                <button
+                  onClick={() => setShowCodeModal(false)}
+                  className="px-5 py-2 text-xs font-bold text-neutral-700 bg-neutral-200 hover:bg-neutral-300 rounded-xl transition-all"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="px-6 py-4 bg-neutral-50 border-t border-neutral-200 flex justify-end gap-3 flex-wrap items-center">
           <button

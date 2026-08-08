@@ -44,6 +44,11 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Loans collection
+    match /loans/{loanId} {
+      allow read, write: if true;
+    }
+
     // Settings collection
     match /settings/{settingId} {
       allow read: if true;

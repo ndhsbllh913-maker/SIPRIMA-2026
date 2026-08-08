@@ -105,6 +105,52 @@
         "diajukanOleh": { "type": "string" }
       },
       "required": ["id", "namaBarang", "jumlah", "status", "tanggalPengajuan", "unit", "diajukanOleh"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Data peminjaman aset sarana prasarana",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "peminjamId": { "type": "string" },
+        "peminjamNama": { "type": "string" },
+        "peminjamIdentitas": { "type": "string" },
+        "peminjamUnit": { "type": "string" },
+        "peminjamWa": { "type": "string" },
+        "keperluan": { "type": "string" },
+        "barangPinjamList": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "nama": { "type": "string" },
+              "jumlah": { "type": "number" }
+            }
+          }
+        },
+        "tanggalPinjam": { "type": "string" },
+        "tanggalRencanaKembali": { "type": "string" },
+        "tanggalKembaliReal": { "type": "string" },
+        "status": { "type": "string" },
+        "petugasDiserahkanId": { "type": "string" },
+        "petugasDiserahkanNama": { "type": "string" },
+        "petugasDiserahkanJabatan": { "type": "string" },
+        "petugasDiterimaId": { "type": "string" },
+        "petugasDiterimaNama": { "type": "string" },
+        "kondisiPinjam": { "type": "string" },
+        "kondisiKembali": { "type": "string" },
+        "catatan": { "type": "string" },
+        "adminCatatan": { "type": "string" },
+        "peminjamTtd": { "type": "string" },
+        "petugasTtd": { "type": "string" },
+        "fotoBarangUrl": { "type": "string" },
+        "fotoBarangUrls": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "peminjamNama", "peminjamIdentitas", "peminjamUnit", "peminjamWa", "keperluan", "barangPinjamList", "tanggalPinjam", "tanggalRencanaKembali", "status", "kondisiPinjam", "createdAt"]
     }
   },
   "firestore": {
@@ -123,6 +169,10 @@
     "spareparts": {
       "schema": "Sparepart",
       "description": "Koleksi data pengajuan pengadaan spareparts"
+    },
+    "loans": {
+      "schema": "Loan",
+      "description": "Koleksi data peminjaman aset"
     }
   }
 }

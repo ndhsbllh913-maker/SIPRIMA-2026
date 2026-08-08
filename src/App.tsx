@@ -19,6 +19,7 @@ import PengadaanSparepart from './pages/PengadaanSparepart';
 import CetakLaporan from './pages/CetakLaporan';
 import GenerateQR from './pages/GenerateQR';
 import PanelPimpinan from './pages/PanelPimpinan';
+import PeminjamanAsetPage from './pages/PeminjamanAsetPage';
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
             <Route index element={<Dashboard />} />
             <Route path="input" element={<InputLaporan />} />
             <Route path="laporan" element={<DataLaporan />} />
+            <Route path="peminjaman" element={<PeminjamanAsetPage />} />
             <Route path="statistik" element={<Statistik />} />
             <Route path="teknisi" element={<Teknisi />} />
             <Route path="pengaturan" element={<Pengaturan />} />

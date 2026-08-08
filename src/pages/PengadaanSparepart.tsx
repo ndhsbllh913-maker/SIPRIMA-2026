@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { ShoppingCart, Plus, Search, Edit3, Trash2, CheckCircle, HelpCircle, X, Shield, Wrench, Trash2 as BroomIcon, Coins, Check, FileText, HeartHandshake, Home } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAppContext } from '../store';
+import { generateUniqueId } from '../utils';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { collection, onSnapshot, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc } from 'firebase/firestore';
 
 export interface SparepartRequest {
   id: string;
@@ -15,31 +16,29 @@ export interface SparepartRequest {
   tanggalPengajuan: string;
   unit: 'TEKNISI' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'ASRAMA';
   diajukanOleh: string;
+  kegiatanAnggaran?: string;
 }
 
 const DEFAULT_SPAREPARTS: SparepartRequest[] = [
   // Teknisi
-  { id: 'SP-001', namaBarang: 'Kabel Listrik NYM 2x1.5 (Roll)', kebutuhan: 'Perbaikan Lampu Koridor Asrama Putra', jumlah: 2, perkiraanHarga: 'Rp 600.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'TEKNISI', diajukanOleh: 'Safar' },
-  { id: 'SP-002', namaBarang: 'Lampu LED Philips 12W', kebutuhan: 'Stok Cadangan Gedung Kuliah Utama', jumlah: 15, perkiraanHarga: 'Rp 675.000', status: 'DISETUJUI', tanggalPengajuan: '2026-06-10', unit: 'TEKNISI', diajukanOleh: 'Tajuddin dg Tarru' },
-  { id: 'SP-003', namaBarang: 'Kran Air Siku Onda 1/2 Inch', kebutuhan: 'Pergantian Kran Rusak di Tempat Wudhu Masjid', jumlah: 5, perkiraanHarga: 'Rp 225.000', status: 'SELESAI', tanggalPengajuan: '2026-06-08', unit: 'TEKNISI', diajukanOleh: 'Abdurrahman' },
+  { id: 'SP-001', namaBarang: 'Kabel Listrik NYM 2x1.5 (Roll)', kegiatanAnggaran: 'Pemeliharaan Sarpras Gedung & Koridor', kebutuhan: 'Perbaikan Lampu Koridor Asrama Putra', jumlah: 2, perkiraanHarga: 'Rp 600.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'TEKNISI', diajukanOleh: 'Safar' },
+  { id: 'SP-002', namaBarang: 'Lampu LED Philips 12W', kegiatanAnggaran: 'Pemeliharaan Sarpras Gedung & Koridor', kebutuhan: 'Stok Cadangan Gedung Kuliah Utama', jumlah: 15, perkiraanHarga: 'Rp 675.000', status: 'DISETUJUI', tanggalPengajuan: '2026-06-10', unit: 'TEKNISI', diajukanOleh: 'Tajuddin dg Tarru' },
+  { id: 'SP-003', namaBarang: 'Kran Air Siku Onda 1/2 Inch', kegiatanAnggaran: 'Operasional Sanitasi Masjid Kampus', kebutuhan: 'Pergantian Kran Rusak di Tempat Wudhu Masjid', jumlah: 5, perkiraanHarga: 'Rp 225.000', status: 'SELESAI', tanggalPengajuan: '2026-06-08', unit: 'TEKNISI', diajukanOleh: 'Abdurrahman' },
   // Keamanan
-  { id: 'SP-004', namaBarang: 'Baterai HT Charger Motorola K70', kebutuhan: 'HT Kordinator Lapangan Sektor Barat', jumlah: 4, perkiraanHarga: 'Rp 800.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'KEAMANAN', diajukanOleh: 'Ary Rosary' },
-  { id: 'SP-005', namaBarang: 'Gembok Baja Krisbow Anti-Cut 60mm', kebutuhan: 'Kunci Pengaman Gerbang Utama & Gudang Logistik', jumlah: 3, perkiraanHarga: 'Rp 450.000', status: 'DISETUJUI', tanggalPengajuan: '2026-06-09', unit: 'KEAMANAN', diajukanOleh: 'Hidayat Usman' },
+  { id: 'SP-004', namaBarang: 'Baterai HT Charger Motorola K70', kegiatanAnggaran: 'Operasional Keamanan Sektor Barat', kebutuhan: 'HT Kordinator Lapangan Sektor Barat', jumlah: 4, perkiraanHarga: 'Rp 800.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'KEAMANAN', diajukanOleh: 'Ary Rosary' },
+  { id: 'SP-005', namaBarang: 'Gembok Baja Krisbow Anti-Cut 60mm', kegiatanAnggaran: 'Pengamanan Aset Gerbang & Logistik', kebutuhan: 'Kunci Pengaman Gerbang Utama & Gudang Logistik', jumlah: 3, perkiraanHarga: 'Rp 450.000', status: 'DISETUJUI', tanggalPengajuan: '2026-06-09', unit: 'KEAMANAN', diajukanOleh: 'Hidayat Usman' },
   // Kebersihan
-  { id: 'SP-006', namaBarang: 'Sapu Lidi Tebal & Pengki Seng', kebutuhan: 'Kebersihan Halaman Lingkar Aula Kampus', jumlah: 6, perkiraanHarga: 'Rp 180.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'KEBERSIHAN', diajukanOleh: 'Hamka Haeruddin' },
-  { id: 'SP-007', namaBarang: 'Cairan Karbol & Pembersih Kaca Bulanan', kebutuhan: 'Stok Rutin Kebersihan Toilet Gedung Belajar', jumlah: 10, perkiraanHarga: 'Rp 350.000', status: 'SELESAI', tanggalPengajuan: '2026-06-07', unit: 'KEBERSIHAN', diajukanOleh: 'Diaro Hasibuan' },
+  { id: 'SP-006', namaBarang: 'Sapu Lidi Tebal & Pengki Seng', kegiatanAnggaran: 'Kebersihan Halaman & Sanitasi Kampus', kebutuhan: 'Kebersihan Halaman Lingkar Aula Kampus', jumlah: 6, perkiraanHarga: 'Rp 180.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'KEBERSIHAN', diajukanOleh: 'Hamka Haeruddin' },
+  { id: 'SP-007', namaBarang: 'Cairan Karbol & Pembersih Kaca Bulanan', kegiatanAnggaran: 'Kebersihan Halaman & Sanitasi Kampus', kebutuhan: 'Stok Rutin Kebersihan Toilet Gedung Belajar', jumlah: 10, perkiraanHarga: 'Rp 350.000', status: 'SELESAI', tanggalPengajuan: '2026-06-07', unit: 'KEBERSIHAN', diajukanOleh: 'Diaro Hasibuan' },
   // Layanan
-  { id: 'SP-008', namaBarang: 'Kertas Thermal Roll Printer POS 80mm', kebutuhan: 'Printer Tiket / Antrean Ruang Layanan', jumlah: 8, perkiraanHarga: 'Rp 120.000', status: 'DISETUJUI', tanggalPengajuan: '2026-06-10', unit: 'LAYANAN', diajukanOleh: 'Faisal Ahmad' },
+  { id: 'SP-008', namaBarang: 'Kertas Thermal Roll Printer POS 80mm', kegiatanAnggaran: 'Operasional Layanan Administrasi', kebutuhan: 'Printer Tiket / Antrean Ruang Layanan', jumlah: 8, perkiraanHarga: 'Rp 120.000', status: 'DISETUJUI', tanggalPengajuan: '2026-06-10', unit: 'LAYANAN', diajukanOleh: 'Faisal Ahmad' },
   // Asrama
-  { id: 'SP-009', namaBarang: 'Shower Spray Toilet Onda 1/2', kebutuhan: 'Penggantian Shower Bocor di Kamar Mandi Asrama J-3', jumlah: 3, perkiraanHarga: 'Rp 270.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'ASRAMA', diajukanOleh: 'Aslan' }
+  { id: 'SP-009', namaBarang: 'Shower Spray Toilet Onda 1/2', kegiatanAnggaran: 'Pemeliharaan Sarpras Asrama Mahasiswa', kebutuhan: 'Penggantian Shower Bocor di Kamar Mandi Asrama J-3', jumlah: 3, perkiraanHarga: 'Rp 270.000', status: 'MENUNGGU ACC', tanggalPengajuan: '2026-06-11', unit: 'ASRAMA', diajukanOleh: 'Aslan' }
 ];
 
 export default function PengadaanSparepart() {
-  const { users, currentUser, settings } = useAppContext();
-  const [items, setItems] = useState<SparepartRequest[]>(() => {
-    const saved = localStorage.getItem('stiba_spareparts_v1');
-    return saved ? JSON.parse(saved) : DEFAULT_SPAREPARTS;
-  });
+  const { users, currentUser, settings, spareparts } = useAppContext();
+  const [items, setItems] = useState<SparepartRequest[]>([]);
 
   const [activeTab, setActiveTab] = useState<'TEKNISI' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'ASRAMA'>('TEKNISI');
   const [searchTerm, setSearchTerm] = useState('');
@@ -52,6 +51,7 @@ export default function PengadaanSparepart() {
 
   // Form State
   const [formNamaBarang, setFormNamaBarang] = useState('');
+  const [formKegiatanAnggaran, setFormKegiatanAnggaran] = useState('');
   const [formKebutuhan, setFormKebutuhan] = useState('');
   const [formJumlah, setFormJumlah] = useState(1);
   const [formHarga, setFormHarga] = useState('');
@@ -77,25 +77,26 @@ export default function PengadaanSparepart() {
     }
   }, [currentUser]);
 
-  // Synchronize spareparts from Firestore with local caching and offline fallback
+  // Synchronize spareparts from global store Context
   useEffect(() => {
-    const cached = localStorage.getItem('stiba_spareparts_v1');
-    if (cached) {
-      try {
-        setItems(JSON.parse(cached));
-      } catch (err) {
-        console.warn("Error parsing local spareparts:", err);
+    if (spareparts && spareparts.length > 0) {
+      setItems(spareparts);
+    } else {
+      const cached = localStorage.getItem('stiba_spareparts_v1');
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached);
+          if (parsed && parsed.length > 0) {
+            setItems(parsed);
+            return;
+          }
+        } catch (err) {
+          console.warn("Error parsing local spareparts:", err);
+        }
       }
-    }
 
-    const unsubscribe = onSnapshot(collection(db, 'spareparts'), (snapshot) => {
-      const sparepartsList: SparepartRequest[] = [];
-      snapshot.forEach((docSnap) => {
-        sparepartsList.push(docSnap.data() as SparepartRequest);
-      });
-
-      // Auto-seeds default spareparts if cloud collection is totally empty
-      if (snapshot.empty && navigator.onLine) {
+      // Auto-seeds default spareparts if cloud collection and cache are totally empty
+      if (navigator.onLine) {
         const initializedSeed = localStorage.getItem('stiba_spareparts_seeded_v1');
         if (!initializedSeed) {
           localStorage.setItem('stiba_spareparts_seeded_v1', 'true');
@@ -109,21 +110,14 @@ export default function PengadaanSparepart() {
           });
           setItems(DEFAULT_SPAREPARTS);
           localStorage.setItem('stiba_spareparts_v1', JSON.stringify(DEFAULT_SPAREPARTS));
-          return;
+        } else {
+          setItems(DEFAULT_SPAREPARTS);
         }
+      } else {
+        setItems(DEFAULT_SPAREPARTS);
       }
-
-      sparepartsList.sort((a, b) => b.id.localeCompare(a.id));
-
-      setItems(sparepartsList);
-      localStorage.setItem('stiba_spareparts_v1', JSON.stringify(sparepartsList));
-      window.dispatchEvent(new Event('storage'));
-    }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'spareparts');
-    });
-
-    return () => unsubscribe();
-  }, []);
+    }
+  }, [spareparts]);
 
   const handleDelete = async (id: string) => {
     if (window.confirm('Apakah Anda yakin ingin menghapus pengajuan pengadaan ini?')) {
@@ -132,11 +126,7 @@ export default function PengadaanSparepart() {
       localStorage.setItem('stiba_spareparts_v1', JSON.stringify(updatedItems));
       window.dispatchEvent(new Event('storage'));
 
-      try {
-        await deleteDoc(doc(db, 'spareparts', id));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `spareparts/${id}`);
-      }
+      fetch(`/api/spareparts/${id}`, { method: 'DELETE' }).catch(err => console.warn("API delete:", err));
     }
   };
 
@@ -148,11 +138,12 @@ export default function PengadaanSparepart() {
 
     const itemToUpdate = items.find(item => item.id === id);
     if (itemToUpdate) {
-      try {
-        await setDoc(doc(db, 'spareparts', id), { ...itemToUpdate, status: newStatus });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `spareparts/${id}`);
-      }
+      const updatedItem = { ...itemToUpdate, status: newStatus };
+      fetch('/api/spareparts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedItem)
+      }).catch(err => console.warn("API status update:", err));
     }
   };
 
@@ -367,6 +358,7 @@ export default function PengadaanSparepart() {
             
             <table class="meta-info">
               <tr><td>Bidang / Unit Pengaju</td><td>: ${getUnitLabel(item.unit)}</td></tr>
+              <tr><td>Kegiatan Anggaran</td><td>: <strong>${item.kegiatanAnggaran || 'Pemeliharaan Sarpras & Operational Logistik'}</strong></td></tr>
               <tr><td>Diusulkan Oleh (Petugas)</td><td>: <strong>${item.diajukanOleh}</strong></td></tr>
               <tr><td>Tanggal Usulan</td><td>: ${format(new Date(item.tanggalPengajuan), 'dd MMMM yyyy')}</td></tr>
               <tr><td>Status Persetujuan</td><td>: <span style="font-weight: bold; color: green; text-decoration: underline;">DISETUJUI / RESMI ACC PIMPINAN</span></td></tr>
@@ -739,6 +731,7 @@ export default function PengadaanSparepart() {
   const openAddModal = () => {
     setEditingId(null);
     setFormNamaBarang('');
+    setFormKegiatanAnggaran('');
     setFormKebutuhan('');
     setFormJumlah(1);
     setFormHarga('');
@@ -751,6 +744,7 @@ export default function PengadaanSparepart() {
   const openEditModal = (item: SparepartRequest) => {
     setEditingId(item.id);
     setFormNamaBarang(item.namaBarang);
+    setFormKegiatanAnggaran(item.kegiatanAnggaran || '');
     setFormKebutuhan(item.kebutuhan);
     setFormJumlah(item.jumlah);
     setFormHarga(item.perkiraanHarga);
@@ -796,6 +790,7 @@ export default function PengadaanSparepart() {
       const updatedItem: SparepartRequest = {
         ...origItem,
         namaBarang: formNamaBarang.trim(),
+        kegiatanAnggaran: formKegiatanAnggaran.trim(),
         kebutuhan: formKebutuhan.trim(),
         jumlah: formJumlah,
         perkiraanHarga: formattedHarga,
@@ -808,20 +803,18 @@ export default function PengadaanSparepart() {
       localStorage.setItem('stiba_spareparts_v1', JSON.stringify(updatedItems));
       window.dispatchEvent(new Event('storage'));
 
-      try {
-        await setDoc(doc(db, 'spareparts', editingId), updatedItem);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `spareparts/${editingId}`);
-      }
+      fetch('/api/spareparts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedItem)
+      }).catch(err => console.warn("Saved locally, server API sync:", err));
     } else {
       // Add
-      const nextNum = items.length > 0
-        ? Math.max(...items.map(i => parseInt(i.id.replace('SP-', '')) || 0)) + 1
-        : 1;
-      const newId = `SP-${String(nextNum).padStart(3, '0')}`;
+      const newId = generateUniqueId('SP');
       const newItem: SparepartRequest = {
         id: newId,
         namaBarang: formNamaBarang.trim(),
+        kegiatanAnggaran: formKegiatanAnggaran.trim(),
         kebutuhan: formKebutuhan.trim(),
         jumlah: formJumlah,
         perkiraanHarga: formattedHarga,
@@ -836,11 +829,11 @@ export default function PengadaanSparepart() {
       localStorage.setItem('stiba_spareparts_v1', JSON.stringify(updatedItems));
       window.dispatchEvent(new Event('storage'));
 
-      try {
-        await setDoc(doc(db, 'spareparts', newId), newItem);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `spareparts/${newId}`);
-      }
+      fetch('/api/spareparts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newItem)
+      }).catch(err => console.warn("Saved locally, server API sync:", err));
     }
 
     setIsModalOpen(false);
@@ -1056,6 +1049,7 @@ export default function PengadaanSparepart() {
                   </th>
                   <th className="px-6 py-4 w-28">ID Reff</th>
                   <th className="px-6 py-4">Nama Sparepart / Alat</th>
+                  <th className="px-6 py-4">Kegiatan Anggaran</th>
                   <th className="px-6 py-4">Kebutuhan Pemakaian</th>
                   <th className="px-6 py-4 w-16 text-center">Jumlah</th>
                   <th className="px-6 py-4 w-32">Est. Biaya</th>
@@ -1089,6 +1083,11 @@ export default function PengadaanSparepart() {
                     <td className="px-6 py-4">
                       <p className="text-xs font-bold text-neutral-800 leading-snug">{item.namaBarang}</p>
                       <p className="text-[10px] text-neutral-400 mt-0.5">Tanggal: {format(new Date(item.tanggalPengajuan), 'dd MMM yyyy')}</p>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className="text-xs font-semibold text-indigo-950 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-lg inline-block">
+                        {item.kegiatanAnggaran || 'Pemeliharaan Sarpras'}
+                      </span>
                     </td>
                     <td className="px-6 py-4 text-xs font-semibold text-neutral-600">{item.kebutuhan}</td>
                     <td className="px-6 py-4 text-center text-xs font-black text-neutral-800">{item.jumlah}</td>
@@ -1277,6 +1276,18 @@ export default function PengadaanSparepart() {
                   placeholder="Misal: Kran Air Onda 1/2, Battery Pack HT Motorola, Sapu Sapu..."
                   className="w-full px-3 py-2 text-xs bg-white border border-neutral-300 rounded-xl focus:ring-1 focus:ring-indigo-500 outline-none text-neutral-800"
                   required
+                />
+              </div>
+
+              {/* Kegiatan Anggaran */}
+              <div>
+                <label className="block text-[10px] font-bold text-neutral-400 uppercase tracking-wider mb-1">Kegiatan Anggaran / Program</label>
+                <input 
+                  type="text" 
+                  value={formKegiatanAnggaran}
+                  onChange={(e) => setFormKegiatanAnggaran(e.target.value)}
+                  placeholder="Misal: Pemeliharaan Sarpras Gedung, Operasional Asrama, Sanitasi Masjid..."
+                  className="w-full px-3 py-2 text-xs bg-white border border-neutral-300 rounded-xl focus:ring-1 focus:ring-indigo-500 outline-none text-neutral-800"
                 />
               </div>
 

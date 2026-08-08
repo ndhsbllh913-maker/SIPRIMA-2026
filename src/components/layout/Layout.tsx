@@ -1,6 +1,6 @@
 import React from 'react';
 import { Outlet, NavLink, useNavigate, Navigate } from 'react-router-dom';
-import { LayoutDashboard, FilePlus, FileText, BarChart, Users, Settings, LogOut, Menu, X, Loader2, AlertCircle, Box, CalendarClock, ShoppingCart, Printer, QrCode, Activity } from 'lucide-react';
+import { LayoutDashboard, FilePlus, FileText, BarChart, Users, Settings, LogOut, Menu, X, Loader2, AlertCircle, Box, CalendarClock, ShoppingCart, Printer, QrCode, Activity, ClipboardList } from 'lucide-react';
 import { useAppContext } from '../../store';
 import { cn } from '../../utils';
 
@@ -24,6 +24,7 @@ export default function Layout() {
     { path: '/monitoring', icon: Activity, label: 'Monitoring Pimpinan', roles: ['ADMIN', 'PIMPINAN'] },
     { path: '/input', icon: FilePlus, label: 'Input Laporan', roles: ['ADMIN', 'PENGELOLA', 'DOSEN', 'TEKNISI_KANTOR', 'KEAMANAN', 'KEBERSIHAN', 'LAYANAN', 'MAHASISWA', 'PJ_TEKNISI', 'UMUM', 'PETUGAS_ASRAMA', 'PIMPINAN'] },
     { path: '/laporan', icon: FileText, label: 'Data Laporan', roles: ['ADMIN', 'PENGELOLA', 'DOSEN', 'TEKNISI_KANTOR', 'KEAMANAN', 'KEBERSIHAN', 'LAYANAN', 'MAHASISWA', 'PJ_TEKNISI', 'UMUM', 'PETUGAS_ASRAMA', 'PIMPINAN'] },
+    { path: '/peminjaman', icon: ClipboardList, label: 'Peminjaman Aset', roles: ['ADMIN', 'PENGELOLA', 'DOSEN', 'TEKNISI_KANTOR', 'KEAMANAN', 'KEBERSIHAN', 'LAYANAN', 'MAHASISWA', 'PJ_TEKNISI', 'UMUM', 'PETUGAS_ASRAMA', 'PIMPINAN'] },
     { path: '/statistik', icon: BarChart, label: 'Statistik', roles: ['ADMIN', 'PJ_TEKNISI', 'PIMPINAN'] },
     { path: '/aset', icon: Box, label: 'Data Aset', roles: ['ADMIN', 'PJ_TEKNISI'] },
     { path: '/maintenance', icon: CalendarClock, label: 'Jadwal Maintenance', roles: ['ADMIN', 'PJ_TEKNISI'] },
@@ -83,7 +84,7 @@ export default function Layout() {
             </div>
             <div className="overflow-hidden">
               <p className="text-sm font-medium text-neutral-900 truncate">{currentUser.name}</p>
-              <p className="text-xs text-neutral-500 truncate">{currentUser.role.replace('_', ' ')}</p>
+              <p className="text-xs text-neutral-500 truncate">{(currentUser.role || '').replace('_', ' ')}</p>
             </div>
           </div>
           <button
@@ -168,21 +169,10 @@ export default function Layout() {
             )}
 
             {error && !isErrorDismissed && !error.includes('Batas kuota') && (
-              <div className={cn(
-                "mb-6 px-4 py-3 rounded-xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2 border relative pr-10",
-                error.includes('Batas kuota') 
-                  ? "bg-amber-50 border-amber-200 text-amber-800" 
-                  : "bg-red-50 border-red-200 text-red-700"
-              )}>
-                {error.includes('Batas kuota') ? (
-                  <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-600" />
-                ) : (
-                  <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-red-600" />
-                )}
+              <div className="mb-6 px-4 py-3 rounded-xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2 border relative pr-10 bg-red-50 border-red-200 text-red-700">
+                <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-red-600" />
                 <div className="flex-1">
-                  <p className="font-bold text-sm leading-tight">
-                    {error.includes('Batas kuota') ? "Informasi Kapasitas Server" : "Peringatan Sistem"}
-                  </p>
+                  <p className="font-bold text-sm leading-tight">Peringatan Sistem</p>
                   <p className="text-xs mt-0.5 opacity-90">{error}</p>
                 </div>
                 <button 

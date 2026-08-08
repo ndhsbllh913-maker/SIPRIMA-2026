@@ -1,8 +1,9 @@
 import { Report } from '../types';
 
 const DB_NAME = 'stiba_sarpras_offline_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'queued_reports';
+const CACHE_STORE_NAME = 'cached_reports';
 
 export function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -21,6 +22,9 @@ export function openOfflineDb(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(CACHE_STORE_NAME)) {
+        db.createObjectStore(CACHE_STORE_NAME, { keyPath: 'id' });
       }
     };
   });
@@ -114,4 +118,95 @@ export async function clearQueuedReports(): Promise<void> {
       reject(request.error);
     };
   });
+}
+
+export async function saveCachedReports(reports: Report[]): Promise<void> {
+  try {
+    const db = await openOfflineDb();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(CACHE_STORE_NAME, 'readwrite');
+      const store = transaction.objectStore(CACHE_STORE_NAME);
+      
+      // Clear old cache first
+      store.clear();
+      
+      reports.forEach(report => {
+        store.put(report);
+      });
+      
+      transaction.oncomplete = () => {
+        resolve();
+      };
+      
+      transaction.onerror = () => {
+        reject(transaction.error);
+      };
+    });
+  } catch (err) {
+    console.error('Error saving cached reports:', err);
+  }
+}
+
+export async function saveSingleCachedReport(report: Report): Promise<void> {
+  try {
+    const db = await openOfflineDb();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(CACHE_STORE_NAME, 'readwrite');
+      const store = transaction.objectStore(CACHE_STORE_NAME);
+      const request = store.put(report);
+      
+      request.onsuccess = () => {
+        resolve();
+      };
+      
+      request.onerror = () => {
+        reject(request.error);
+      };
+    });
+  } catch (err) {
+    console.error('Error saving single cached report:', err);
+  }
+}
+
+export async function deleteSingleCachedReport(id: string): Promise<void> {
+  try {
+    const db = await openOfflineDb();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(CACHE_STORE_NAME, 'readwrite');
+      const store = transaction.objectStore(CACHE_STORE_NAME);
+      const request = store.delete(id);
+      
+      request.onsuccess = () => {
+        resolve();
+      };
+      
+      request.onerror = () => {
+        reject(request.error);
+      };
+    });
+  } catch (err) {
+    console.error('Error deleting single cached report:', err);
+  }
+}
+
+export async function getCachedReports(): Promise<Report[]> {
+  try {
+    const db = await openOfflineDb();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(CACHE_STORE_NAME, 'readonly');
+      const store = transaction.objectStore(CACHE_STORE_NAME);
+      const request = store.getAll();
+      
+      request.onsuccess = () => {
+        resolve(request.result || []);
+      };
+      
+      request.onerror = () => {
+        reject(request.error);
+      };
+    });
+  } catch (err) {
+    console.error('Error getting cached reports:', err);
+    return [];
+  }
 }
