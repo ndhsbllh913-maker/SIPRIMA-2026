@@ -102,7 +102,13 @@
         "status": { "type": "string" },
         "tanggalPengajuan": { "type": "string" },
         "unit": { "type": "string" },
-        "diajukanOleh": { "type": "string" }
+        "diajukanOleh": { "type": "string" },
+        "anggaranKegiatan": { "type": "string" },
+        "realisasiBiaya": { "type": "string" },
+        "jumlahPengembalian": { "type": "string" },
+        "statusPengembalian": { "type": "string" },
+        "keteranganPengembalian": { "type": "string" },
+        "tanggalLaporanPengembalian": { "type": "string" }
       },
       "required": ["id", "namaBarang", "jumlah", "status", "tanggalPengajuan", "unit", "diajukanOleh"]
     },

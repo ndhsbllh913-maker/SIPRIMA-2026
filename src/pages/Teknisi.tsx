@@ -4,7 +4,7 @@ import { MOCK_TECHNICIANS } from '../mockData';
 import { HardHat, Wrench, Briefcase, Activity, Shield, Trash2, HeartHandshake, ChevronDown, ChevronUp, Users, ShoppingCart, Plus, Send, RefreshCw, Layers, CheckCircle2, Clock, PackageCheck, AlertTriangle } from 'lucide-react';
 import { cn } from '../utils';
 import { format } from 'date-fns';
-import { SparepartRequest } from './PengadaanSparepart';
+import { SparepartRequest } from '../types';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { collection, onSnapshot, doc, setDoc, deleteDoc } from 'firebase/firestore';
 
@@ -156,12 +156,12 @@ function InlineSparepartForm({ staffName, staffRole, onSuccess }: InlineSparepar
 }
 
 export default function Teknisi() {
-  const { users } = useAppContext();
+  const { users, spareparts: contextSpareparts } = useAppContext();
   const [isKantorExpanded, setIsKantorExpanded] = useState(false);
   const [isAsramaExpanded, setIsAsramaExpanded] = useState(false);
 
-  // Sparepart features local state connected to localStorage
-  const [spareparts, setSpareparts] = useState<SparepartRequest[]>([]);
+  // Sparepart features local state connected to context & localStorage
+  const [spareparts, setSpareparts] = useState<SparepartRequest[]>(contextSpareparts || []);
   const [requestorId, setRequestorId] = useState('');
   const [barangReq, setBarangReq] = useState('');
   const [kebutuhanReq, setKebutuhanReq] = useState('');
@@ -171,34 +171,21 @@ export default function Teknisi() {
   // Custom alert state
   const [alertMsg, setAlertMsg] = useState<{ text: string, type: 'success' | 'error' } | null>(null);
 
-  // Live sync spareparts from Firestore with local caching and offline fallback
+  // Sync spareparts from global context
   useEffect(() => {
-    // Initial fetch from cache
-    try {
-      const saved = localStorage.getItem('stiba_spareparts_v1');
-      if (saved) {
-        setSpareparts(JSON.parse(saved));
+    if (contextSpareparts && contextSpareparts.length > 0) {
+      setSpareparts(contextSpareparts);
+    } else {
+      try {
+        const saved = localStorage.getItem('stiba_spareparts_v1');
+        if (saved) {
+          setSpareparts(JSON.parse(saved));
+        }
+      } catch (e) {
+        console.error('Failed to load local cached spareparts', e);
       }
-    } catch (e) {
-      console.error('Failed to load local cached spareparts', e);
     }
-
-    // Live sync from Firestore
-    const unsubscribe = onSnapshot(collection(db, 'spareparts'), (snapshot) => {
-      const sparepartsList: SparepartRequest[] = [];
-      snapshot.forEach((docSnap) => {
-        sparepartsList.push(docSnap.data() as SparepartRequest);
-      });
-      sparepartsList.sort((a, b) => b.id.localeCompare(a.id));
-      
-      setSpareparts(sparepartsList);
-      localStorage.setItem('stiba_spareparts_v1', JSON.stringify(sparepartsList));
-    }, (error) => {
-      console.warn("Firestore spareparts sync error:", error);
-    });
-
-    return () => unsubscribe();
-  }, []);
+  }, [contextSpareparts]);
 
   const getRoleIcon = (role: string) => {
     switch (role) {
@@ -289,7 +276,8 @@ export default function Teknisi() {
       status: 'MENUNGGU ACC',
       tanggalPengajuan: format(new Date(), 'yyyy-MM-dd'),
       unit: unit,
-      diajukanOleh: staff.name
+      diajukanOleh: staff.name,
+      anggaranKegiatan: `Anggaran Pemeliharaan Operasional ${unit}`
     };
 
     const updated = [newRequest, ...currentReqs];
@@ -348,7 +336,8 @@ export default function Teknisi() {
         status: 'MENUNGGU ACC',
         tanggalPengajuan: format(new Date(), 'yyyy-MM-dd'),
         unit: category,
-        diajukanOleh: requesterName
+        diajukanOleh: requesterName,
+        anggaranKegiatan: `Anggaran Kebersihan & Restok Rutin ${category}`
       };
 
       const updated = [newRequest, ...currentReqs];

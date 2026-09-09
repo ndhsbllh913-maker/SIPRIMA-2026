@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { useAppContext } from '../store';
 import { format, startOfDay, endOfDay } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
-import { Search, Filter, MoreVertical, Eye, CheckCircle, Wrench, AlertCircle, Clock, Trash2, X, MessageCircle, Download, Calendar, ChevronLeft, ChevronRight, UserPlus, Edit, Printer, Camera } from 'lucide-react';
+import { Search, Filter, MoreVertical, Eye, CheckCircle, Wrench, AlertCircle, Clock, Trash2, X, MessageCircle, Download, Calendar, ChevronLeft, ChevronRight, UserPlus, Edit, Printer, Camera, ExternalLink } from 'lucide-react';
 import { cn, compressImage, cleanOfficerName, renderMarkdownToHtml } from '../utils';
 import { Status, Report, ASRAMA_LIST } from '../types';
 import ReportDetailRenderer from '../components/ReportDetailRenderer';
+import { determineReportRecipients } from '../lib/notificationRouter';
 import * as XLSX from 'xlsx';
 
 export default function DataLaporan() {
@@ -17,6 +18,7 @@ export default function DataLaporan() {
   const [dateFilter, setDateFilter] = useState<string>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [showMyTasks, setShowMyTasks] = useState(false);
+  const [viewScope, setViewScope] = useState<'ALL' | 'MINE'>('ALL');
   const itemsPerPage = 10;
   
   const [showSuccess, setShowSuccess] = useState(false);
@@ -58,6 +60,11 @@ export default function DataLaporan() {
   const isStaff = isTeknisi || isKeamanan || isKebersihan || isLayanan || isPetugasAsrama || isPjTeknisi;
   const isManagement = isAdmin || isPjTeknisi || isPimpinan;
 
+  const myReportsCount = React.useMemo(() => {
+    if (!currentUser) return 0;
+    return reports.filter(r => r.pelaporId === currentUser.id || r.teknisiId === currentUser.id).length;
+  }, [reports, currentUser]);
+
   const filteredReports = React.useMemo(() => {
     let result = [...reports].sort((a, b) => {
       const dateA = new Date(a.tanggalLapor || a.createdAt || 0).getTime();
@@ -65,37 +72,25 @@ export default function DataLaporan() {
       return dateB - dateA; // Descending (newest first)
     });
     
-    // Role based filtering
-    if (isManagement) {
-      // Management roles (Admin, PJ Teknisi, Pimpinan) see all reports
-    } else if (isPelapor) {
-      // Reporters (Mahasiswa, Dosen, Umum, Pengelola) see only their own history
-      result = result.filter(r => r.pelaporId === currentUser?.id);
-    } else if (isStaff) {
-      // Staff see reports assigned to them, reports they created, or any reports from their corresponding operational department
-      result = result.filter(r => {
-        const isOwnerOrAssignee = r.teknisiId === currentUser?.id || r.pelaporId === currentUser?.id;
-        
-        // Also allow matching department staff to view reports within their operational unit/category
-        const isDepartmentMatch = 
-          (userRole === 'KEAMANAN' && (r.kategori === 'KEAMANAN' || r.tipeLaporan === 'HARIAN')) ||
-          (userRole === 'KEBERSIHAN' && (r.kategori === 'KEBERSIHAN' || r.tipeLaporan === 'HARIAN')) ||
-          (userRole === 'LAYANAN' && (r.kategori === 'LAYANAN' || r.tipeLaporan === 'HARIAN')) ||
-          (userRole === 'PETUGAS_ASRAMA' && (r.kategori === 'PETUGAS_ASRAMA' || r.tipeLaporan === 'HARIAN')) ||
-          (userRole.startsWith('TEKNISI') && r.tipeLaporan === 'HARIAN');
-          
-        return isOwnerOrAssignee || isDepartmentMatch;
-      });
+    // Role based filtering (Only applied when user explicitly toggles 'MINE' mode)
+    if (viewScope === 'MINE' && currentUser) {
+      if (isPelapor) {
+        result = result.filter(r => r.pelaporId === currentUser?.id);
+      } else if (isStaff) {
+        result = result.filter(r => r.teknisiId === currentUser?.id || r.pelaporId === currentUser?.id);
+      }
     }
-    // Management see all reports
 
     // Search filter
-    if (searchTerm) {
-      const lowerSearch = searchTerm.toLowerCase();
+    if (searchTerm && searchTerm.trim()) {
+      const lowerSearch = searchTerm.toLowerCase().trim();
       result = result.filter(r => 
-        r.id.toLowerCase().includes(lowerSearch) ||
-        r.jenisKerusakan.toLowerCase().includes(lowerSearch) ||
-        r.asrama.toLowerCase().includes(lowerSearch)
+        (r.id && r.id.toLowerCase().includes(lowerSearch)) ||
+        (r.namaPelapor && r.namaPelapor.toLowerCase().includes(lowerSearch)) ||
+        (r.jenisKerusakan && r.jenisKerusakan.toLowerCase().includes(lowerSearch)) ||
+        (r.asrama && r.asrama.toLowerCase().includes(lowerSearch)) ||
+        (r.kamar && r.kamar.toLowerCase().includes(lowerSearch)) ||
+        (r.kategori && r.kategori.toLowerCase().includes(lowerSearch))
       );
     }
 
@@ -150,7 +145,7 @@ export default function DataLaporan() {
     }
 
     return result;
-  }, [reports, currentUser, isPelapor, isStaff, isManagement, searchTerm, statusFilter, tipeFilter, kategoriFilter, showMyTasks, dateFilter]);
+  }, [reports, currentUser, isPelapor, isStaff, isManagement, viewScope, searchTerm, statusFilter, tipeFilter, kategoriFilter, showMyTasks, dateFilter]);
 
   // Pagination logic
   const totalPages = Math.ceil(filteredReports.length / itemsPerPage);
@@ -248,7 +243,8 @@ export default function DataLaporan() {
       setRepairPhotoUrl('');
       
       if (reportToFinish.noWaPelapor) {
-        const waMessage = `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. ${reportToFinish.namaPelapor},\n\nLaporan Anda dengan detail:\nHal: ${reportToFinish.jenisKerusakan}\nLokasi: ${reportToFinish.asrama} - ${reportToFinish.kamar}\n\nTelah *SELESAI* ditangani oleh petugas/teknisi kami.\n\nTerima kasih atas laporannya.\nWassalamu’alaikum warahmatullahi wabarakatuh.`;
+        const photoLink = `${window.location.origin}/foto-laporan?id=${encodeURIComponent(reportToFinish.id)}`;
+        const waMessage = `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. ${reportToFinish.namaPelapor},\n\nLaporan Anda dengan detail:\n📋 ID: ${reportToFinish.id}\n🎯 Hal: ${reportToFinish.jenisKerusakan}\n📍 Lokasi: ${reportToFinish.asrama} - ${reportToFinish.kamar}\n\nTelah *SELESAI* ditangani oleh petugas/teknisi kami.\n\n🔗 Lihat Rincian & Dokumentasi:\n${photoLink}\n\nTerima kasih atas kerja samanya.\nWassalamu’alaikum warahmatullahi wabarakatuh.`;
         
         let phone = (reportToFinish.noWaPelapor || '').replace(/\D/g, '');
         if (phone.startsWith('0')) {
@@ -308,6 +304,9 @@ export default function DataLaporan() {
 
           const currentReport = reportToAssign; // Closure safety
 
+          const origin = typeof window !== 'undefined' ? window.location.origin : '';
+          const photoViewerLink = `${origin}/foto-laporan?id=${encodeURIComponent(currentReport.id)}`;
+
           // Map WA notification details for all assigned technicians
           const notifications = selectedUsers.map(tech => {
             let targetPhone = tech.noWa || (tech.role === 'PJ_TEKNISI' ? settings.pjTeknisi : settings.pjPengelola);
@@ -323,7 +322,7 @@ export default function DataLaporan() {
             const partnerNames = selectedUsers.filter(u => u.id !== tech.id).map(u => u.name);
             const partnerText = partnerNames.length > 0 ? ` bersama dengan ${partnerNames.join(', ')}` : '';
 
-            const waMessage = "*PENUGASAN LAPORAN BARU*\n" +
+            let waMessage = "*PENUGASAN LAPORAN BARU*\n" +
               "Assalamu’alaikum warahmatullahi wabarakatuh.\n\n" +
               "Halo " + tech.name + ",\n" +
               `Anda${partnerText} telah ditugaskan untuk menangani laporan berikut:\n\n` +
@@ -331,9 +330,16 @@ export default function DataLaporan() {
               "Hal: " + currentReport.jenisKerusakan + "\n" +
               "Lokasi: " + currentReport.asrama + " - " + currentReport.kamar + "\n" +
               "Kategori: " + currentReport.kategori + "\n" +
-              "Pelapor: " + currentReport.namaPelapor + " (" + currentReport.noWaPelapor + ")\n" +
-              "Deskripsi: " + (currentReport.deskripsi || '-') + "\n\n" +
-              "Mohon segera diproses bersama dan update status di sistem jika sudah selesai.\n" +
+              "Pelapor: " + currentReport.namaPelapor + " (" + (currentReport.noWaPelapor || '-') + ")\n" +
+              "Deskripsi: " + (currentReport.deskripsi || '-') + "\n\n";
+
+            if (currentReport.fotoUrl) {
+              waMessage += "📷 *Tautan Foto Bukti Pelapor:*\n" + photoViewerLink + "\n\n";
+            } else {
+              waMessage += "🔗 *Tautan Detail Laporan:*\n" + photoViewerLink + "\n\n";
+            }
+
+            waMessage += "Mohon segera diproses bersama dan update status di sistem jika sudah selesai.\n" +
               "Terima kasih.\n" +
               "Wassalamu’alaikum warahmatullahi wabarakatuh.";
 
@@ -1107,6 +1113,54 @@ export default function DataLaporan() {
         </div>
       </div>
 
+      {/* Scope Switcher & Real-time Indicator */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-neutral-50 border border-neutral-200 p-3 rounded-2xl">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => setViewScope('ALL')}
+            className={cn(
+              "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer",
+              viewScope === 'ALL'
+                ? "bg-indigo-600 text-white shadow-sm"
+                : "bg-white text-neutral-600 border border-neutral-200 hover:bg-neutral-100"
+            )}
+          >
+            <span>Semua Laporan Kampus</span>
+            <span className={cn(
+              "px-2 py-0.5 rounded-full text-[10px] font-bold",
+              viewScope === 'ALL' ? "bg-indigo-700 text-white" : "bg-neutral-100 text-neutral-700"
+            )}>
+              {reports.length}
+            </span>
+          </button>
+          
+          {currentUser && (
+            <button
+              onClick={() => setViewScope('MINE')}
+              className={cn(
+                "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer",
+                viewScope === 'MINE'
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "bg-white text-neutral-600 border border-neutral-200 hover:bg-neutral-100"
+              )}
+            >
+              <span>Laporan Saya</span>
+              <span className={cn(
+                "px-2 py-0.5 rounded-full text-[10px] font-bold",
+                viewScope === 'MINE' ? "bg-indigo-700 text-white" : "bg-neutral-100 text-neutral-700"
+              )}>
+                {myReportsCount}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <div className="text-xs text-neutral-500 flex items-center gap-2">
+          <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span>Real-Time Cloud Sync • Menampilkan <strong>{filteredReports.length}</strong> laporan</span>
+        </div>
+      </div>
+
       <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm whitespace-nowrap">
@@ -1499,75 +1553,144 @@ export default function DataLaporan() {
               </div>
 
               {(() => {
-                const matchedAsrama = ASRAMA_LIST.find(item => item.label === selectedReport.asrama);
-                if (!matchedAsrama) return null;
-                
-                const pjName = (settings as any)[`asramaPjName_${matchedAsrama.id}`] || matchedAsrama.defaultName;
-                const pjWa = (settings as any)[`asramaPjWa_${matchedAsrama.id}`] || matchedAsrama.defaultWa;
-                
-                const isListrikOrPlumbing = selectedReport.kategori === 'RINGAN';
-                
-                if (!isListrikOrPlumbing) return null;
+                if (selectedReport.tipeLaporan === 'HARIAN') return null;
 
-                const tanggalMsg = new Date(selectedReport.tanggalLapor).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-                const lokasiMsg = `${selectedReport.asrama} - Kamar ${selectedReport.kamar}`.trim();
-                
-                const waMessageText = "*LAPORAN KERUSAKAN BARU*\n" +
-                  "Assalamu’alaikum warahmatullahi wabarakatuh.\n\n" +
-                  "Telah masuk laporan baru dengan detail:\n\n" +
-                  "ID: " + selectedReport.id + "\n" +
-                  "Hal: " + selectedReport.jenisKerusakan + "\n" +
-                  "Kategori: " + (selectedReport.kategori === 'RINGAN' ? 'Kerusakan Ringan' : selectedReport.kategori) + "\n" +
-                  "Lokasi: " + lokasiMsg + "\n" +
-                  "Pelapor: " + selectedReport.namaPelapor + "\n" +
-                  "Tanggal: " + tanggalMsg + "\n\n" +
-                  "Status: MENUNGGU PENANGANAN\n\n" +
-                  "Silakan masuk ke Dashboard untuk informasi lebih lanjut.\n" +
-                  "Wassalamu’alaikum warahmatullahi wabarakatuh.";
+                const recipients = determineReportRecipients(selectedReport as any, settings);
+                const photoViewerLink = `${window.location.origin}/foto-laporan?id=${encodeURIComponent(selectedReport.id)}`;
 
-                let cleanPjWa = (pjWa || '').replace(/\D/g, '');
-                if (cleanPjWa.startsWith('0')) {
-                  cleanPjWa = '62' + cleanPjWa.substring(1);
-                }
-                const waLinkUrl = cleanPjWa ? `https://wa.me/${cleanPjWa}?text=${encodeURIComponent(waMessageText)}` : null;
+                const assignedUserIds = selectedReport.teknisiIds && selectedReport.teknisiIds.length > 0 
+                  ? selectedReport.teknisiIds 
+                  : (selectedReport.teknisiId ? selectedReport.teknisiId.split(',').map(s => s.trim()) : []);
+                
+                const assignedTechUsers = users.filter(u => assignedUserIds.includes(u.id));
+
+                if ((!recipients || recipients.length === 0) && assignedTechUsers.length === 0) return null;
 
                 return (
                   <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
-                    <div className="flex items-center gap-2 text-emerald-800">
-                      <MessageCircle className="w-5 h-5 text-emerald-650" />
-                      <span className="text-xs font-bold uppercase tracking-wider">Notifikasi Otomatis PJ Asrama</span>
-                    </div>
-                    <div className="text-xs text-neutral-600 leading-relaxed">
-                      <p>Laporan berkategori <strong className="text-emerald-800">{selectedReport.kategori === 'RINGAN' ? 'Kerusakan Ringan' : selectedReport.kategori}</strong> di lingkungan asrama ini secara otomatis dirutekan ke PJ Asrama di bawah ini:</p>
-                      <div className="mt-2 text-neutral-800 flex flex-wrap items-center gap-x-4 gap-y-1">
-                        <div><strong>PJ Gedung:</strong> {pjName || '-'}</div>
-                        {pjWa && <div><strong>No. WA:</strong> <span className="font-mono text-emerald-700">{pjWa}</span></div>}
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2 text-emerald-800">
+                        <MessageCircle className="w-5 h-5 text-emerald-600" />
+                        <span className="text-xs font-bold uppercase tracking-wider">
+                          Notifikasi WhatsApp Petugas, Kordinator & PJ
+                        </span>
                       </div>
+                      <a
+                        href={photoViewerLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-bold text-indigo-700 bg-white border border-indigo-200 px-2.5 py-1 rounded-lg hover:bg-indigo-50 transition-colors inline-flex items-center gap-1 shadow-xs"
+                      >
+                        <span>Lihat Link Foto</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
                     </div>
-                    
-                    <div className="space-y-1">
-                      <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wide block">Isi Pesan WA yang Terkirim:</span>
-                      <div className="bg-white p-3 rounded-lg border border-neutral-200 text-[11px] font-mono whitespace-pre-wrap text-neutral-700 max-h-40 overflow-y-auto leading-relaxed shadow-inner">
-                        {waMessageText}
+
+                    {assignedTechUsers.length > 0 && (
+                      <div className="space-y-2">
+                        <span className="text-[10px] font-bold uppercase text-neutral-500 tracking-wider block">
+                          Petugas / Teknisi yang Ditugaskan:
+                        </span>
+                        {assignedTechUsers.map((tech) => {
+                          let targetPhone = tech.noWa || (tech.role === 'PJ_TEKNISI' ? settings.pjTeknisi : settings.pjPengelola);
+                          if (tech.role === 'KEAMANAN') targetPhone = tech.noWa || settings.pjKeamanan;
+                          else if (tech.role === 'KEBERSIHAN' || tech.role === 'LAYANAN' || tech.role === 'PETUGAS_ASRAMA') targetPhone = tech.noWa || settings.pjKebersihanLayanan;
+                          else if (tech.role === 'TEKNISI_KANTOR' && !tech.noWa) targetPhone = settings.pjTeknisiKantor;
+
+                          let cleanPhone = (targetPhone || '').replace(/\D/g, '');
+                          if (cleanPhone.startsWith('0')) cleanPhone = '62' + cleanPhone.substring(1);
+
+                          let waMsg = "*PENUGASAN LAPORAN BARU*\n" +
+                            "Assalamu’alaikum warahmatullahi wabarakatuh.\n\n" +
+                            "Halo " + tech.name + ",\n" +
+                            "Anda telah ditugaskan untuk menangani laporan berikut:\n\n" +
+                            "ID: " + selectedReport.id + "\n" +
+                            "Hal: " + selectedReport.jenisKerusakan + "\n" +
+                            "Lokasi: " + selectedReport.asrama + " - " + selectedReport.kamar + "\n" +
+                            "Kategori: " + selectedReport.kategori + "\n" +
+                            "Pelapor: " + selectedReport.namaPelapor + " (" + (selectedReport.noWaPelapor || '-') + ")\n" +
+                            "Deskripsi: " + (selectedReport.deskripsi || '-') + "\n\n";
+
+                          if (selectedReport.fotoUrl) {
+                            waMsg += "📷 *Tautan Foto Bukti Pelapor:*\n" + photoViewerLink + "\n\n";
+                          } else {
+                            waMsg += "🔗 *Tautan Detail Laporan:*\n" + photoViewerLink + "\n\n";
+                          }
+
+                          waMsg += "Mohon segera diproses bersama dan update status di sistem jika sudah selesai.\n" +
+                            "Terima kasih.\n" +
+                            "Wassalamu’alaikum warahmatullahi wabarakatuh.";
+
+                          const waUrl = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(waMsg)}` : '#';
+
+                          return (
+                            <div
+                              key={tech.id}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 bg-white rounded-lg border border-indigo-200 gap-2 shadow-xs"
+                            >
+                              <div className="text-xs">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-extrabold text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                    PETUGAS
+                                  </span>
+                                  <span className="font-bold text-neutral-900">{tech.name}</span>
+                                </div>
+                                <span className="text-neutral-500 font-mono text-[11px]">{targetPhone || '-'}</span>
+                              </div>
+
+                              {cleanPhone ? (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
+                                >
+                                  <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
+                                  </svg>
+                                  <span>Kirim Penugasan WA</span>
+                                </a>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </div>
-                    </div>
-                    
-                    {waLinkUrl ? (
-                      <div className="flex gap-2">
-                        <a 
-                          href={waLinkUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 inline-flex justify-center items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-medium hover:bg-emerald-700 transition-colors shadow-sm"
-                        >
-                          <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
-                          </svg>
-                          Kirim Ulang / Buka Chat PJ Asrama via WhatsApp
-                        </a>
+                    )}
+
+                    {recipients.length > 0 && (
+                      <div className="space-y-2">
+                        <span className="text-[10px] font-bold uppercase text-neutral-500 tracking-wider block">
+                          Kordinator & Penanggung Jawab Terkait:
+                        </span>
+                        {recipients.map((rec) => (
+                          <div
+                            key={rec.id}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 bg-white rounded-lg border border-neutral-200 gap-2 shadow-xs"
+                          >
+                            <div className="text-xs">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-extrabold text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 border border-neutral-200">
+                                  {rec.roleLabel}
+                                </span>
+                                <span className="font-bold text-neutral-900">{rec.name}</span>
+                              </div>
+                              <span className="text-neutral-500 font-mono text-[11px]">{rec.phone}</span>
+                            </div>
+
+                            <a
+                              href={rec.whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
+                            >
+                              <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                                <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 0 0-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
+                              </svg>
+                              <span>Kirim / Buka WA</span>
+                            </a>
+                          </div>
+                        ))}
                       </div>
-                    ) : (
-                      <p className="text-[10px] text-red-500 font-medium">Mohon isi Nomor WhatsApp Penanggung Jawab di Halaman Pengaturan agar rute pesan aktif.</p>
                     )}
                   </div>
                 );

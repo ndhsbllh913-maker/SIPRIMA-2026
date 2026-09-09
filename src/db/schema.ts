@@ -57,8 +57,7 @@ export const sparepartRequests = pgTable('sparepart_requests', {
   status: text('status').notNull(),
   tanggalPengajuan: text('tanggal_pengajuan').notNull(),
   unit: text('unit').notNull(),
-  diajukanOleh: text('diajukan_oleh').notNull(),
-  kegiatanAnggaran: text('kegiatan_anggaran').default('')
+  diajukanOleh: text('diajukan_oleh').notNull()
 });
 
 export const peminjamanAsets = pgTable('peminjaman_asets', {

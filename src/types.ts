@@ -108,7 +108,13 @@ export interface SparepartRequest {
   tanggalPengajuan: string;
   unit: 'TEKNISI' | 'KEAMANAN' | 'KEBERSIHAN' | 'LAYANAN' | 'ASRAMA';
   diajukanOleh: string;
-  kegiatanAnggaran?: string;
+  anggaranKegiatan?: string;
+  // Lap. Pengembalian Anggaran & Realisasi RAB
+  realisasiBiaya?: string;
+  jumlahPengembalian?: string;
+  statusPengembalian?: 'BELUM_DILAPORKAN' | 'DIKEMBALIKAN' | 'NIHIL' | 'TIDAK_DIGUNAKAN';
+  keteranganPengembalian?: string;
+  tanggalLaporanPengembalian?: string;
 }
 
 export interface PeminjamanAset {

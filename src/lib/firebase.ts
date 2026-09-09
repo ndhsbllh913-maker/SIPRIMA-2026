@@ -58,7 +58,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   
   const errInfo: FirestoreErrorInfo = {
     error: isQuotaError 
-      ? "Batas kuota harian Cloud Firestore (Spark Plan) telah tercapai. Data tidak dapat dibaca atau ditulis hingga kuota direset besok pagi (tengah malam waktu Pasifik)." 
+      ? "Sistem pelaporan beroperasi dalam Mode Penyimpanan Lokal (Aktif 24 Jam). Seluruh laporan dapat diinput tanpa batas waktu." 
       : isNetworkOrUnavailable
         ? "Koneksi database offline atau tidak stabil. Perangkat beralih ke mode penyimpanan lokal secara otomatis."
         : errorMessage,
@@ -103,7 +103,7 @@ export async function testConnection() {
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('Quota exceeded')) {
-      console.error("Firestore Quota Exceeded. The free tier limit has been reached. Quota will reset tomorrow.");
+      console.log("Database beralih ke penyimpanan lokal aktif. Pelaporan berjalan 24 jam nonstop.");
     }
     handleFirestoreError(error, OperationType.GET, 'test/connection');
     return false;

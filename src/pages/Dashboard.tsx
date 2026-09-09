@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAppContext } from '../store';
 import { Role } from '../types';
 import { FileText, CheckCircle, Clock, AlertCircle, Wrench, PhoneCall, HardHat, ChevronDown, ChevronUp, ChevronRight, Users } from 'lucide-react';
@@ -11,6 +12,7 @@ export default function Dashboard() {
   const { reports, currentUser, settings, users } = useAppContext();
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [activeSop, setActiveSop] = useState<string | null>(null);
+  const [dashboardScope, setDashboardScope] = useState<'ALL' | 'MINE'>('ALL');
 
   const userRole = (currentUser?.role || '').trim().toUpperCase();
   const isPelapor = ['MAHASISWA', 'DOSEN', 'UMUM', 'PENGELOLA'].includes(userRole);
@@ -47,14 +49,19 @@ export default function Dashboard() {
   const serviceStaff = staffUsers.filter(u => u.role === 'LAYANAN');
   const dormStaff = staffUsers.filter(u => u.role === 'PETUGAS_ASRAMA');
 
+  const myReportsCount = React.useMemo(() => {
+    if (!currentUser) return 0;
+    return reports.filter(r => r.pelaporId === currentUser.id || r.teknisiId === currentUser.id).length;
+  }, [reports, currentUser]);
+
   const filteredReports = React.useMemo(() => {
     let result = reports;
-    if (isManagement) {
-      result = reports; // Management sees all
-    } else if (isPelapor) {
-      result = reports.filter(r => r.pelaporId === currentUser?.id);
-    } else if (isTeknisi || isKeamanan || isKebersihan || isLayanan || isPetugasAsrama) {
-      result = reports.filter(r => r.teknisiId === currentUser?.id || r.pelaporId === currentUser?.id);
+    if (dashboardScope === 'MINE' && currentUser) {
+      if (isPelapor) {
+        result = reports.filter(r => r.pelaporId === currentUser?.id);
+      } else if (isTeknisi || isKeamanan || isKebersihan || isLayanan || isPetugasAsrama) {
+        result = reports.filter(r => r.teknisiId === currentUser?.id || r.pelaporId === currentUser?.id);
+      }
     }
     
     return [...result].sort((a, b) => {
@@ -62,7 +69,7 @@ export default function Dashboard() {
       const dateB = new Date(b.tanggalLapor || 0).getTime();
       return dateB - dateA;
     });
-  }, [reports, currentUser, isPelapor, isTeknisi, isKeamanan, isKebersihan, isLayanan, isPetugasAsrama, isManagement]);
+  }, [reports, currentUser, isPelapor, isTeknisi, isKeamanan, isKebersihan, isLayanan, isPetugasAsrama, isManagement, dashboardScope]);
 
   const civitasStats = React.useMemo(() => {
     if (!isManagement) return null;
@@ -447,8 +454,43 @@ export default function Dashboard() {
 
       {/* Recent Activity */}
       <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-neutral-200 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-neutral-900">Laporan Terbaru</h2>
+        <div className="p-4 sm:p-6 border-b border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            <h2 className="text-lg font-semibold text-neutral-900">Laporan Terbaru</h2>
+            <div className="flex items-center bg-neutral-100 p-1 rounded-xl">
+              <button
+                onClick={() => setDashboardScope('ALL')}
+                className={cn(
+                  "px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                  dashboardScope === 'ALL'
+                    ? "bg-white text-indigo-600 shadow-sm"
+                    : "text-neutral-500 hover:text-neutral-900"
+                )}
+              >
+                Semua ({reports.length})
+              </button>
+              {currentUser && (
+                <button
+                  onClick={() => setDashboardScope('MINE')}
+                  className={cn(
+                    "px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer",
+                    dashboardScope === 'MINE'
+                      ? "bg-white text-indigo-600 shadow-sm"
+                      : "text-neutral-500 hover:text-neutral-900"
+                  )}
+                >
+                  Laporan Saya ({myReportsCount})
+                </button>
+              )}
+            </div>
+          </div>
+          <Link
+            to="/laporan"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors"
+          >
+            <span>Buka Semua Data Laporan ({reports.length})</span>
+            <ChevronRight className="w-4 h-4" />
+          </Link>
         </div>
         <div className="divide-y divide-neutral-200">
           {recentReports.length > 0 ? (

@@ -62,14 +62,14 @@ export default function JadwalMaintenance() {
     let coordName = '';
     
     if (item.unit === 'KEAMANAN') {
-      rawPhone = settings?.pjKeamananNo || '6289658129471';
+      rawPhone = settings?.pjKeamananNo || settings?.waKeamanan1 || '6289658129471';
       coordName = 'Koordinator Keamanan';
     } else if (item.unit === 'KEBERSIHAN') {
-      rawPhone = settings?.pjKebersihanNo || '6281341393738';
+      rawPhone = settings?.pjKebersihanNo || settings?.waKebersihan1 || '6281341393738';
       coordName = 'Koordinator Kebersihan & Layanan';
     } else {
-      rawPhone = '6285255237905'; // Tajuddin dg Tarru (Sektor Teknisi)
-      coordName = 'Koordinator Teknisi';
+      rawPhone = settings?.waTek1 || settings?.noDarurat3 || '6285255237905'; // Kordinator Teknisi (Teknisi 1)
+      coordName = settings?.nameTek1 || 'Koordinator Teknisi';
     }
 
     const cleanPhone = rawPhone.replace(/[^0-9]/g, '');

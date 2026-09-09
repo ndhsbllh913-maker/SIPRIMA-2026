@@ -4,6 +4,8 @@ import { useAppContext } from '../store';
 import { Category, ReportType, Status, ASRAMA_LIST } from '../types';
 import { Upload, AlertCircle, CheckCircle, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn, compressImage, generateUniqueId } from '../utils';
+import { determineReportRecipients, NotificationRecipient, ReportNotificationPayload } from '../lib/notificationRouter';
+import NotificationDispatchModal from '../components/NotificationDispatchModal';
 
 export default function InputLaporan() {
   const { currentUser, addReport, settings } = useAppContext();
@@ -81,7 +83,13 @@ export default function InputLaporan() {
 
   const maintenanceTechs = ["Safar", "Abdurrahman", "Baso Hamka", "Tajuddin", "Teknisi"];
   const repairTechs = ["Ibrahim", "Amin", "Muh. Amin", "Saypul", "Saipul", "Akhwat"];
-  const coordinatorNames = ["Tajuddin dg Tarru", "Ary Rosary", "Hamka Haeruddin", "Kordinator"];
+  const coordinatorNames = [
+    settings?.nameTek1 || '',
+    settings?.nameKeamanan1 || '',
+    settings?.nameKebersihan1 || '',
+    settings?.nameLayanan1 || '',
+    "Kordinator"
+  ].filter(Boolean);
 
   const isStaffPetugas = ['KEAMANAN', 'KEBERSIHAN', 'LAYANAN', 'TEKNISI_KANTOR', 'PETUGAS_ASRAMA'].includes(currentUser?.role || '');
   const isTeknisi = currentUser?.role === 'TEKNISI_KANTOR';
@@ -114,6 +122,9 @@ export default function InputLaporan() {
   const [waLink, setWaLink] = useState<string | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<string[]>([]);
+  const [submittedReportData, setSubmittedReportData] = useState<ReportNotificationPayload | null>(null);
+  const [notificationRecipients, setNotificationRecipients] = useState<NotificationRecipient[]>([]);
+  const [showDispatchModal, setShowDispatchModal] = useState(false);
 
   const [techChecklist, setTechChecklist] = useState<Record<string, { kondisi: string, tindakan: string, keterangan: string, status?: string, material?: string, jumlah?: string }>>({});
   const [customChecklistItems, setCustomChecklistItems] = useState<Record<string, string[]>>({});
@@ -777,46 +788,52 @@ export default function InputLaporan() {
       });
 
       setIsSubmitting(false);
-      setShowSuccess(true);
-      
-      // Determine WhatsApp Number based on Category and Asrama PJ routing
-      let waNumber = autoPjWa || settings.pjPengelola;
-      if (!autoPjWa) {
-        if (['BANGUNAN', 'LISTRIK', 'PLUMBING', 'BERAT', 'RINGAN', 'ELEKTRONIK', 'IT'].includes(formData.kategori)) {
-          waNumber = settings.pjTeknisiKantor;
-        } else if (formData.kategori === 'KEAMANAN') {
-          waNumber = settings.pjKeamanan;
-        } else if (formData.kategori === 'KEBERSIHAN' || formData.kategori === 'LAYANAN') {
-          waNumber = settings.pjKebersihanLayanan;
+
+      const isLaporanHarian = formData.tipeLaporan === 'HARIAN';
+
+      if (!isLaporanHarian) {
+        // Hanya laporan kendala / masalah sivitas yang dikirim ke Kordinator & Penanggung Jawab
+        const reportPayload: ReportNotificationPayload = {
+          id: reportId,
+          namaPelapor: formData.namaPelapor,
+          noWaPelapor: formData.noWa,
+          asrama: finalAsrama,
+          kamar: finalKamar,
+          kategori: savedKategori,
+          jenisKerusakan: savedJenisKerusakan,
+          deskripsi: finalDeskripsi,
+          fotoUrl: fotoPreview || null,
+          tipeLaporan: formData.tipeLaporan,
+          tanggalLapor: now,
+        };
+
+        const recipientsList = determineReportRecipients(reportPayload, settings);
+        setNotificationRecipients(recipientsList);
+        setSubmittedReportData(reportPayload);
+        setShowDispatchModal(true);
+        setShowSuccess(true);
+
+        // Otomatis buka WhatsApp penerima pertama (Kordinator) jika didukung browser
+        if (recipientsList.length > 0) {
+          setWaLink(recipientsList[0].whatsappUrl);
+          try {
+            window.open(recipientsList[0].whatsappUrl, '_blank');
+          } catch {
+            // Popup diblokir browser, pengguna tetap bisa klik di modal
+          }
         }
+      } else {
+        // Laporan harian petugas lapangan: tidak perlu ditampilkan/dikirim ke kordinator/PJ, langsung tercatat di sistem
+        setShowDispatchModal(false);
+        setSubmittedReportData(null);
+        setNotificationRecipients([]);
+        setWaLink(null);
+        setShowSuccess(true);
+        setTimeout(() => {
+          setShowSuccess(false);
+          navigate('/laporan');
+        }, 1800);
       }
-
-      // Format WA number to clean digits and use 62 prefix
-      waNumber = (waNumber || '').replace(/\D/g, '');
-      if (waNumber.startsWith('0')) {
-        waNumber = '62' + waNumber.substring(1);
-      }
-
-      const tanggal = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-      const lokasi = `${finalAsrama} - ${isPengelolaOrDosen ? 'Lantai/Ruang' : ''} ${formData.kamar}`.trim();
-      
-      const titleMessage = formData.tipeLaporan === 'HARIAN' ? "*LAPORAN HARIAN BARU*" : 
-                           (['KEAMANAN', 'KEBERSIHAN', 'LAYANAN'].includes(formData.kategori) ? "*LAPORAN MASUK BARU*" : "*LAPORAN KERUSAKAN BARU*");
-      const waMessage = titleMessage + "\n" +
-        "Assalamu’alaikum warahmatullahi wabarakatuh.\n\n" +
-        "Telah masuk laporan baru dengan detail:\n\n" +
-        "ID: " + reportId + "\n" +
-        "Hal: " + savedJenisKerusakan + "\n" +
-        "Kategori: " + (savedKategori === 'RINGAN' ? 'Kerusakan Ringan' : savedKategori) + "\n" +
-        "Lokasi: " + lokasi + "\n" +
-        "Pelapor: " + formData.namaPelapor + "\n" +
-        "Tanggal: " + tanggal + "\n\n" +
-        "Status: " + (formData.tipeLaporan === 'HARIAN' ? "TERCATAT" : "MENUNGGU PENANGANAN") + "\n\n" +
-        "Silakan masuk ke Dashboard untuk informasi lebih lanjut.\n" +
-        "Wassalamu’alaikum warahmatullahi wabarakatuh.";
-      
-      const waLinkUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(waMessage)}`;
-      setWaLink(waLinkUrl);
 
       // Reset form
       setFormData({
@@ -837,13 +854,6 @@ export default function InputLaporan() {
         jenisLayanan: '',
       });
       setFotoPreview(null);
-
-      if (!waLinkUrl) {
-        setTimeout(() => {
-          setShowSuccess(false);
-          navigate('/laporan');
-        }, 3000);
-      }
     } catch (error: any) {
       setIsSubmitting(false);
       alert('Gagal mengirim laporan: ' + (error.message || 'Terjadi kesalahan sistem.'));
@@ -852,8 +862,20 @@ export default function InputLaporan() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6 relative">
+      {/* Modal Pengiriman Otomatis WhatsApp ke Kordinator & PJ */}
+      <NotificationDispatchModal
+        isOpen={showDispatchModal}
+        onClose={() => setShowDispatchModal(false)}
+        report={submittedReportData}
+        recipients={notificationRecipients}
+        onNavigateToReports={() => {
+          setShowDispatchModal(false);
+          navigate('/laporan');
+        }}
+      />
+
       {/* Toast Notification */}
-      {showSuccess && (
+      {showSuccess && !showDispatchModal && (
         <div className="fixed top-24 right-4 md:right-8 z-50 animate-in slide-in-from-top-5 fade-in duration-300">
           <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl shadow-lg flex flex-col max-w-md">
             <div className="flex items-start gap-3">
@@ -2641,12 +2663,21 @@ export default function InputLaporan() {
           </div>
 
           {/* Notif Info */}
-          <div className="flex items-start gap-3 p-4 bg-blue-50 text-blue-800 rounded-xl">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <p className="text-sm">
-              Laporan Anda akan otomatis diteruskan ke Teknisi, Keamanan, Kebersihan, atau Layanan melalui notifikasi WhatsApp.
-            </p>
-          </div>
+          {formData.tipeLaporan !== 'HARIAN' ? (
+            <div className="flex items-start gap-3 p-4 bg-blue-50 text-blue-800 rounded-xl">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+              <p className="text-sm">
+                Laporan kendala/masalah Anda akan otomatis diteruskan ke Kordinator & Penanggung Jawab terkait melalui notifikasi WhatsApp.
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-start gap-3 p-4 bg-emerald-50 text-emerald-850 rounded-xl border border-emerald-200">
+              <CheckCircle className="w-5 h-5 shrink-0 mt-0.5 text-emerald-600" />
+              <p className="text-sm text-emerald-800">
+                Laporan harian tugas rutin langsung tersimpan ke sistem rekapitulasi tanpa perlu diteruskan ke Kordinator/PJ lapangan.
+              </p>
+            </div>
+          )}
 
         </div>
         <div className="px-6 py-4 bg-neutral-50 border-t border-neutral-200 flex flex-col sm:flex-row items-center justify-between gap-4">

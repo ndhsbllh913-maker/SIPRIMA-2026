@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Save, Bell, Shield, Database, Download, CheckCircle, Phone, Wrench, Users, Trash2, FileSpreadsheet, Copy, ExternalLink, Code2, RefreshCw, X, Check } from 'lucide-react';
+import { Save, Bell, Shield, Database, Download, CheckCircle, Phone, Wrench, Users, Trash2, FileSpreadsheet, Copy, ExternalLink, Code2, RefreshCw, X, Check, Upload, AlertTriangle } from 'lucide-react';
 import { useAppContext } from '../store';
 import { ASRAMA_LIST } from '../types';
 import { format } from 'date-fns';
@@ -8,15 +8,17 @@ import { db } from '../lib/firebase';
 import { getStoredWebAppUrl, setStoredWebAppUrl, syncBatchReportsToGoogleSheet, APPS_SCRIPT_CODE_GS, TARGET_SPREADSHEET_URL, copyAllReportsToClipboard } from '../lib/googleSheetsSync';
 
 export default function Pengaturan() {
-  const { reports, settings, updateSettings, error, reseedDefaultReports } = useAppContext();
+  const { reports, settings, updateSettings, error, reseedDefaultReports, isQuotaExceeded, upgradeUrl, importReports } = useAppContext();
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [backupSuccess, setBackupSuccess] = useState(false);
+  const [isBackingUpJson, setIsBackingUpJson] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isReseeding, setIsReseeding] = useState(false);
 
   const [localSettings, setLocalSettings] = useState(settings);
-  const isDemoMode = error?.includes('Batas kuota');
+  const isDemoMode = false;
 
   const [webAppUrl, setWebAppUrl] = useState(getStoredWebAppUrl());
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
@@ -292,6 +294,51 @@ export default function Pengaturan() {
     }, 800);
   };
 
+  const handleBackupJson = () => {
+    setIsBackingUpJson(true);
+    try {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(reports, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute("download", `Cadangan_Lengkap_SI-PRIMA_Laporan_${format(new Date(), 'yyyyMMdd_HHmmss')}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+    } catch (e) {
+      console.error(e);
+      alert("Gagal mengunduh berkas cadangan JSON.");
+    } finally {
+      setIsBackingUpJson(false);
+    }
+  };
+
+  const handleRestoreJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        setIsRestoring(true);
+        const content = event.target?.result as string;
+        const parsed = JSON.parse(content);
+        if (!Array.isArray(parsed)) {
+          alert("Format file tidak valid. File harus berupa array JSON data laporan.");
+          return;
+        }
+        const count = await importReports(parsed);
+        alert(`Alhamdulillah! Berhasil memulihkan ${count} laporan dari file cadangan.`);
+      } catch (err) {
+        console.error("Gagal mengimpor file cadangan", err);
+        alert("Gagal membaca atau memulihkan file cadangan. Pastikan format file adalah file JSON valid yang diunduh dari aplikasi ini.");
+      } finally {
+        setIsRestoring(false);
+        e.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
       <div>
@@ -403,21 +450,31 @@ export default function Pengaturan() {
               <h3 className="text-xs font-bold text-neutral-400 uppercase tracking-widest border-b border-neutral-100 pb-1">Teknisi Kantor (Kordinator & Staf)</h3>
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                 {[1,2,3,4,5,6,7,8,9].map(n => {
+                  const isCoord = n === 1;
                   return (
-                    <div key={n} className="space-y-1 p-2 bg-neutral-50 rounded-lg border border-neutral-100">
-                      <label className="text-[10px] font-bold text-neutral-400 uppercase block">Teknisi {n}</label>
+                    <div key={n} className={`space-y-1 p-2 rounded-lg border ${isCoord ? 'bg-orange-50/70 border-orange-200 ring-1 ring-orange-200' : 'bg-neutral-50 border-neutral-100'}`}>
+                      <div className="flex items-center justify-between">
+                        <label className={`text-[10px] font-bold uppercase block ${isCoord ? 'text-orange-700' : 'text-neutral-400'}`}>
+                          {isCoord ? 'Teknisi 1 (Kordinator)' : `Teknisi ${n}`}
+                        </label>
+                        {isCoord && (
+                          <span className="text-[9px] font-bold bg-orange-150 text-orange-800 px-1.5 py-0.2 rounded-full border border-orange-300">
+                            Kordinator
+                          </span>
+                        )}
+                      </div>
                       <input 
                         type="text" 
                         value={(localSettings as any)[`nameTek${n}`] || ''} 
                         onChange={(e) => handleInputChange(`nameTek${n}` as any, e.target.value)} 
-                        className="w-full px-2 py-1 text-[11px] rounded border border-neutral-200 focus:ring-1 focus:ring-orange-500 outline-none mb-1"
-                        placeholder="Nama Petugas"
+                        className="w-full px-2 py-1 text-[11px] rounded border border-neutral-200 focus:ring-1 focus:ring-orange-500 outline-none mb-1 bg-white"
+                        placeholder={isCoord ? "Nama Kordinator Teknisi" : "Nama Petugas"}
                       />
                       <input 
                         type="text" 
                         value={(localSettings as any)[`waTek${n}`] || ''} 
                         onChange={(e) => handleInputChange(`waTek${n}` as any, e.target.value)} 
-                        className="w-full px-2 py-1 text-[10px] rounded border border-neutral-200 focus:ring-1 focus:ring-orange-500 outline-none"
+                        className="w-full px-2 py-1 text-[10px] rounded border border-neutral-200 focus:ring-1 focus:ring-orange-500 outline-none bg-white"
                         placeholder="WhatsApp: 628..."
                       />
                     </div>
@@ -861,19 +918,110 @@ export default function Pengaturan() {
               </button>
             </div>
 
+            {/* Cloud Database & Quota Status Card */}
+            <div className="p-5 bg-gradient-to-br from-amber-50 to-orange-50/50 border border-amber-200 rounded-2xl space-y-3">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700 flex-shrink-0 mt-0.5">
+                    <Database className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
+                      <span>Status Basis Data Cloud (Google Firebase Firestore)</span>
+                      {isQuotaExceeded ? (
+                        <span className="px-2 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 rounded-full border border-red-200">
+                          Kuota Harian Tercapai
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-700 rounded-full border border-emerald-200">
+                          Aktif (Online)
+                        </span>
+                      )}
+                    </h3>
+                    <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+                      Sistem menggunakan Firebase Spark Plan (Gratis) dengan limit <strong>50.000 baca dokumen per hari</strong>. Jika kuota gratis tersebut tercapai pada hari tertentu, database cloud terkunci sementara hingga reset pukul 07:00 WITA keesokan harinya, dan sistem otomatis menjaga data tetap aman di perangkat lokal Anda.
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={upgradeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-sm flex items-center gap-1.5 flex-shrink-0"
+                >
+                  <span>Buka Firebase Console (Upgrade)</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+              <div className="p-3 bg-white/80 rounded-xl border border-amber-200/80 text-[11px] text-amber-900 leading-normal flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <span>
+                  <strong>Solusi Kuota Tak Terbatas (Tanpa Reset Harian):</strong> Klik tombol di atas untuk membuka Firebase Console proyek ini dan aktifkan <em>Blaze Plan (Pay-as-you-go)</em>. Biaya operasional sangat hemat dan efisien, serta menjamin 792+ laporan dapat ditarik nonstop setiap detik tanpa limit harian.
+                </span>
+              </div>
+            </div>
+
+            {/* Full JSON Backup & Restore Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 bg-neutral-50 rounded-xl border border-neutral-200 flex flex-col justify-between">
+                <div>
+                  <p className="text-sm font-bold text-neutral-900 flex items-center gap-2">
+                    <Download className="w-4 h-4 text-indigo-600" />
+                    Cadangan Lengkap (JSON)
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+                    Unduh salinan berkas JSON lengkap mencakup seluruh riwayat, foto, log penanganan teknisi, dan status ({reports.length} laporan).
+                  </p>
+                </div>
+                <button
+                  onClick={handleBackupJson}
+                  disabled={isBackingUpJson || reports.length === 0}
+                  className="mt-4 px-4 py-2.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50 shadow-sm"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Unduh Cadangan JSON</span>
+                </button>
+              </div>
+
+              <div className="p-4 bg-neutral-50 rounded-xl border border-neutral-200 flex flex-col justify-between">
+                <div>
+                  <p className="text-sm font-bold text-neutral-900 flex items-center gap-2">
+                    <Upload className="w-4 h-4 text-emerald-600" />
+                    Pulihkan dari Cadangan (JSON)
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+                    Unggah file cadangan JSON yang pernah diunduh untuk mengembalikan seluruh laporan secara instan ke dalam sistem.
+                  </p>
+                </div>
+                <div className="mt-4">
+                  <label className="px-4 py-2.5 text-xs font-bold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm border border-emerald-300">
+                    <Upload className="w-4 h-4 text-emerald-700" />
+                    <span>{isRestoring ? 'Memulihkan Laporan...' : 'Pilih Berkas JSON Cadangan'}</span>
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={handleRestoreJson}
+                      disabled={isRestoring}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
             <div className="flex items-center justify-between p-4 bg-neutral-50 rounded-xl border border-neutral-200">
               <div>
-                <p className="text-sm font-medium text-neutral-900">Unduh Database Manual (CSV)</p>
-                <p className="text-xs text-neutral-500 mt-1">Unduh berkas CSV dari seluruh laporan untuk cadangan perangkat keras.</p>
+                <p className="text-sm font-medium text-neutral-900">Unduh Salinan Tabel Manual (CSV)</p>
+                <p className="text-xs text-neutral-500 mt-1">Unduh berkas CSV dari seluruh laporan untuk dibuka di Microsoft Excel.</p>
               </div>
               <button 
                 onClick={handleBackup}
                 disabled={isBackingUp || backupSuccess}
-                className="px-4 py-2 text-sm font-medium text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
+                className="px-4 py-2 text-sm font-medium text-neutral-700 bg-white border border-neutral-300 rounded-xl hover:bg-neutral-100 transition-colors flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed shadow-sm"
               >
                 {isBackingUp ? (
                   <span className="flex items-center gap-2">
-                    <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                    <div className="w-4 h-4 border-2 border-neutral-600 border-t-transparent rounded-full animate-spin" />
                     Memproses...
                   </span>
                 ) : backupSuccess ? (

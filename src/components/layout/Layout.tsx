@@ -1,11 +1,11 @@
 import React from 'react';
 import { Outlet, NavLink, useNavigate, Navigate } from 'react-router-dom';
-import { LayoutDashboard, FilePlus, FileText, BarChart, Users, Settings, LogOut, Menu, X, Loader2, AlertCircle, Box, CalendarClock, ShoppingCart, Printer, QrCode, Activity, ClipboardList } from 'lucide-react';
+import { LayoutDashboard, FilePlus, FileText, BarChart, Users, Settings, LogOut, Menu, X, Loader2, AlertCircle, Box, CalendarClock, ShoppingCart, Printer, QrCode, Activity, ClipboardList, ExternalLink } from 'lucide-react';
 import { useAppContext } from '../../store';
 import { cn } from '../../utils';
 
 export default function Layout() {
-  const { currentUser, logout, loading, error, isOnline, isSyncing } = useAppContext();
+  const { currentUser, logout, loading, error, isOnline, isSyncing, isQuotaExceeded, upgradeUrl } = useAppContext();
   const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
   const [isErrorDismissed, setIsErrorDismissed] = React.useState(false);
@@ -165,6 +165,31 @@ export default function Layout() {
                   <p className="font-bold text-sm leading-tight">Menyinkronkan Laporan Offline</p>
                   <p className="text-xs opacity-90">Sedang mengirimkan data laporan yang tertunda ke server basis data...</p>
                 </div>
+              </div>
+            )}
+
+            {isQuotaExceeded && (
+              <div className="mb-6 p-4 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in slide-in-from-top-2 border bg-amber-50 border-amber-300 text-amber-900 shadow-sm">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-600" />
+                  <div>
+                    <p className="font-bold text-sm leading-tight text-amber-900">
+                      Batas Kuota Harian Free Tier Database Tercapai (50.000 baca/hari)
+                    </p>
+                    <p className="text-xs mt-1 text-amber-800 leading-relaxed">
+                      Google Firebase membatasi akses baca gratis harian. Sistem beralih sementara ke penyimpanan lokal browser Anda. Agar seluruh data tersinkronisasi 24 jam nonstop tanpa batas limit harian, upgrade ke paket Pay-As-You-Go (Blaze Plan) di Firebase Console.
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={upgradeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 active:scale-95 rounded-xl transition-all shadow-sm flex items-center gap-1.5 flex-shrink-0 whitespace-nowrap self-end sm:self-center"
+                >
+                  <span>Upgrade di Firebase</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
               </div>
             )}
 

@@ -20,6 +20,7 @@ import CetakLaporan from './pages/CetakLaporan';
 import GenerateQR from './pages/GenerateQR';
 import PanelPimpinan from './pages/PanelPimpinan';
 import PeminjamanAsetPage from './pages/PeminjamanAsetPage';
+import LihatFotoLaporan from './pages/LihatFotoLaporan';
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/foto-laporan" element={<LihatFotoLaporan />} />
           <Route path="/" element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="input" element={<InputLaporan />} />
